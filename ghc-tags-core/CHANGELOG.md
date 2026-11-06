@@ -1,6 +1,6 @@
 # Revision history for ghc-tags-core
 
-## Unreleased
+## 1.1.0.0 -- 2026-12-20
 
 - **Breaking**: add the `GtkRule` and `TkRule` kinds, and tag rewrite rules by
   their names. The ctags kind `R` is parsed as `TkRule` rather than

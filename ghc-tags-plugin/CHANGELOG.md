@@ -1,6 +1,6 @@
 # Revision history for ghctags
 
-## Unreleased
+## 1.1.0.0 -- 2026-12-20
 
 - Keep lock and temporary files in a `.ghc-tags-plugin` directory next to the
   tags file. It contains a `.gitignore` file, so `git` ignores it without any
