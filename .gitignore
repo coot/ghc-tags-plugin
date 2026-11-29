@@ -7,5 +7,6 @@ test-porject/tags
 TODO.md
 benchmarks.*
 .ghc-tags-plugin.env
+.ghc-tags-plugin/
 .ghcid
 /ghc-tags-test/**/*.out

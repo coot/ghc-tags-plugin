@@ -37,8 +37,8 @@ import qualified System.OsPath as OsPath
 import           System.Directory.OsPath
 #else
 import           System.Directory
-#endif
 import qualified System.FilePath as FilePath
+#endif
 import           System.IO
 
 import           Options.Applicative.Types (ParserFailure (..))
@@ -750,7 +750,7 @@ withUpdateTimings Options {debug, etags, stream, filePath = Identity tagsFile} d
     withTimings debug
       (\report -> printMessageDoc dynFlags DebugMessage (Just mod_)
         (formatTimings report ++ " hook=" ++ hook ++ " mode=" ++ mode ++ " tags=" ++ show tagsFile)) $
-      \timings -> timedLock timings (withFileLock_ (lockFilePath tagsFile) ExclusiveLock) (action timings)
+      \timings -> timedLock timings (withTagsFileLock tagsFile ExclusiveLock) (action timings)
   where
     mode | etags = "etags"
          | stream && hook == "parsed" = "stream"
@@ -849,12 +849,6 @@ fixTagFilePath cwd tagsDir tag@Tag { tagFilePath = TagFilePath fp } =
                           (rawFilePathFromBS $ Text.encodeUtf8 fp))
       }
 
-lockFilePath :: FilePath -> FilePath
-lockFilePath tagsFile =
-    case FilePath.splitFileName tagsFile of
-      (dir, name@('.':_))
-                  -> dir FilePath.</>        name ++ ".lock"
-      (dir, name) -> dir FilePath.</> "." ++ name ++ ".lock"
 
 --
 -- Error Formatting

@@ -48,6 +48,7 @@ library
                        Plugin.GhcTags.FileLock
   other-modules:       Plugin.GhcTags.AtomicFile
                        Plugin.GhcTags.CTag
+                       Plugin.GhcTags.Directory
                        Plugin.GhcTags.Project
                        Plugin.GhcTags.Timing
                        Paths_ghc_tags_plugin
@@ -101,6 +102,7 @@ test-suite tests
   hs-source-dirs:      test lib app
   main-is:             main.hs
   other-modules:       Plugin.GhcTags.AtomicFile
+                       Plugin.GhcTags.Directory
                        Plugin.GhcTags.Options
                        Plugin.GhcTags.Project
                        Plugin.GhcTags.Timing

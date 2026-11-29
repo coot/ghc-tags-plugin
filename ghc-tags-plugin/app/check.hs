@@ -13,7 +13,7 @@ import           Data.Maybe (fromMaybe)
 import qualified Data.Text as Text
 import           Options.Applicative
 import           System.Exit (exitFailure)
-import           System.FilePath (splitFileName, takeDirectory, (</>))
+import           System.FilePath (takeDirectory)
 import           System.IO (hPutStrLn, stderr)
 import           Text.Read (readMaybe)
 
@@ -98,7 +98,7 @@ checkFiles Options { etags,
 
 inspectFile :: Int -> Maybe FilePath -> Maybe Format -> FilePath -> IO ParsedFile
 inspectFile limit sourceRootOverride requestedFormat path = do
-    bytes <- withFileLock_ (lockFile path) SharedLock (BS.readFile path)
+    bytes <- withTagsFileLock path SharedLock (BS.readFile path)
     let format = maybe (detectFormat bytes) id requestedFormat
         warning message = reportWarning (path ++ ": " ++ message)
 
@@ -237,7 +237,3 @@ reportError message = do
 reportIOException :: IOException -> IO ()
 reportIOException = reportError . displayException
 
-
-lockFile :: FilePath -> FilePath
-lockFile file = case splitFileName file of
-    (dir, name) -> dir </> "." ++ name ++ ".lock"
