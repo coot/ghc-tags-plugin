@@ -2,6 +2,7 @@ module Test.AtomicFile (tests) where
 
 import Control.Concurrent
 import Control.Exception
+import Data.List (sort)
 import System.Directory
 import System.FilePath ((</>))
 import System.IO
@@ -10,10 +11,11 @@ import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.HUnit
 
 import Plugin.GhcTags.AtomicFile
+import Plugin.GhcTags.Directory
 
 tests :: TestTree
 tests = testGroup "Atomic file updates"
-    [ testCase "aborted initial update leaves no files" testAbortedInitialUpdate
+    [ testCase "aborted initial update leaves no tags or temporary files" testAbortedInitialUpdate
     , testCase "successful update publishes replacement" testSuccessfulUpdate
     , testCase "aborted update preserves existing tags" testAbortedUpdate
     , testCase "write exception preserves existing tags" testWriteException
@@ -25,7 +27,8 @@ testAbortedInitialUpdate :: Assertion
 testAbortedInitialUpdate = withTestDirectory $ \dir -> do
     withAtomicFile (dir </> "tags") $ \h ->
       hPutStr h "discarded\n" >> pure False
-    listDirectory dir >>= (@?= [])
+    listDirectory dir >>= (@?= [".ghc-tags-plugin"])
+    listDirectory (pluginDirectory (dir </> "tags")) >>= (@?= [])
 
 
 testSuccessfulUpdate :: Assertion
@@ -108,4 +111,5 @@ withTagsFile action = withTestDirectory $ \dir -> do
 checkTagsFile :: FilePath -> FilePath -> String -> Assertion
 checkTagsFile dir path expected = do
     readFile path >>= (@?= expected)
-    listDirectory dir >>= (@?= ["tags"])
+    sort <$> listDirectory dir >>= (@?= [".ghc-tags-plugin", "tags"])
+    listDirectory (pluginDirectory path) >>= (@?= [])

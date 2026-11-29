@@ -436,11 +436,13 @@ ghc: panic! (the 'impossible' happened)
 - The plugin is safe for concurrent compilation, i.e. setting `jobs: $ncpus` is
   safe.  The plugin holds an exclusive (advisory) lock on a lock file.  This
   will create synchronisation between threads / process which are using
-  the same `tags` file.
+  the same `tags` file.  The lock file is kept in
+  a `.ghc-tags-plugin` directory next to the tags file.
 
-- Tag updates are written to a temporary file and renamed over the destination
-  only after a successful write. Interrupted compilation (including editor
-  cancellation) leaves the previous tags file intact. If tags were lost with an
+- Tag updates are written to a temporary file in the same `.ghc-tags-plugin`
+  directory, and renamed over the destination only after a successful write.
+  Interrupted compilation (including editor cancellation) leaves the previous
+  tags file intact.  Add `.ghc-tags-plugin/` to `.gitignore`. If tags were lost with an
   older plugin version, rebuild the affected modules with `-fforce-recomp` to
   regenerate them; an incremental build may skip those modules.
 
