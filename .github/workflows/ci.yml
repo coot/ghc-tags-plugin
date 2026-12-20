@@ -185,3 +185,20 @@ jobs:
 
     - name: ghc-tags-test [benchmarks]
       run: cabal --builddir="$CABAL_BUILDDIR" build ghc-tags-test:benchmark
+
+  # The only check required by the ruleset of `master`, so the ruleset doesn't
+  # depend on the build matrix.
+  ci-passed:
+    name: CI passed
+    # Without it, the job would be skipped when a build fails, and GitHub treats
+    # skipped jobs as passing.
+    if: always()
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check build results
+        env:
+          RESULT: ${{ needs.build.result }}
+        run: |
+          echo "build: $RESULT"
+          test "$RESULT" = success
