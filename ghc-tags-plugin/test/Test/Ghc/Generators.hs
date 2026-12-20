@@ -2,7 +2,7 @@
 {-# LANGUAGE DeriveGeneric  #-}
 {-# LANGUAGE NamedFieldPuns #-}
 
-module Test.Ghc.Generators (ArbHsDecl (..), ArbClassModule (..), ArbFamilyModule (..), ArbPatternModule (..), ArbMatchModule (..), ArbRuleModule (..), RuleString (..)) where
+module Test.Ghc.Generators (ArbHsDecl (..), ArbClassModule (..), ArbFamilyModule (..), ArbPatternModule (..), ArbMatchModule (..), ArbRuleModule (..), RuleString (..), ArbReexportModule (..)) where
 
 import Data.Char (isUpper, isAlphaNum, isSpace)
 import Data.List (intercalate, isPrefixOf, nub)
@@ -365,6 +365,60 @@ ruleModule names = ArbRuleModule names source (parseModule source)
     pragma (NonEmpty rules) =
       ["{-# RULES"] ++ zipWith rule ("  " : repeat "  ; ") rules ++ ["  #-}"]
     rule prefix (RuleString name) = prefix ++ show name ++ " forall x. function x = x"
+
+
+-- | A module which exports a module: itself or another one.  The same
+-- declarations are also parsed with a different export list, which should be
+-- equivalent: none if the module exports itself, or an empty one otherwise.
+data ArbReexportModule = ArbReexportModule
+  { reexportsItself :: Bool
+  , reexportDeclarations :: [DeclarationSource]
+  , reexportModuleSource :: String
+  , reexportModuleAst :: Located (HsModule GhcPs)
+  , equivalentModuleAst :: Located (HsModule GhcPs)
+  }
+
+instance Show ArbReexportModule where
+    show = reexportModuleSource
+
+instance Arbitrary ArbReexportModule where
+    arbitrary = reexportModule <$> arbitrary <*> resize 8 arbitrary
+    shrink ArbReexportModule {reexportsItself, reexportDeclarations} =
+      map (reexportModule reexportsItself) (shrink reexportDeclarations)
+
+reexportModule :: Bool -> [DeclarationSource] -> ArbReexportModule
+reexportModule itself declarations =
+    ArbReexportModule itself declarations source
+      (parseModule source)
+      (parseModule (withExports (if itself then "" else "()")))
+  where
+    source = withExports (if itself then "(module Example)" else "(module Other)")
+    withExports exports = unlines $
+        ("module Example " ++ exports ++ " where")
+      : zipWith declarationSource [0 ..] declarations
+
+
+data DeclarationSource
+    = FunctionSource
+    | DataSource
+    | ClassSource
+    | FamilySource
+    | InstanceSource
+  deriving (Eq, Show, Enum, Bounded)
+
+instance Arbitrary DeclarationSource where
+    arbitrary = arbitraryBoundedEnum
+    shrink declaration = [FunctionSource | declaration /= FunctionSource]
+
+declarationSource :: Int -> DeclarationSource -> String
+declarationSource n declaration = case declaration of
+    FunctionSource -> "function" ++ i ++ " = local where local = 0"
+    DataSource     -> "data Type" ++ i ++ " = Constructor" ++ i ++ " { field" ++ i ++ " :: Int }"
+    ClassSource    -> "class Class" ++ i ++ " a where { type Associated" ++ i ++ " a; method" ++ i ++ " :: a }"
+    FamilySource   -> "type family Family" ++ i ++ " a"
+    InstanceSource -> "instance Show (Type" ++ i ++ ") where show _ = local where local = []"
+  where
+    i = show n
 
 
 -- Only constructors matched by patterns are named "Matched…"; constructors in

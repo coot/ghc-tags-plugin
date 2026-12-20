@@ -441,8 +441,16 @@ getGhcTags filterBindings patternMatches (L _ HsModule { hsmodName, hsmodDecls, 
     ++
        hsDeclsToGhcTags filterBindings patternMatches mies hsmodDecls
   where
+    -- A module which exports itself, e.g. @module M (module M)@, exports all its
+    -- top level declarations, as if it had no export list.
     mies :: Maybe [IE GhcPs]
-    mies = map unLoc . unLoc <$> hsmodExports
+    mies = case map unLoc . unLoc <$> hsmodExports of
+      Just ies | any exportsThisModule ies -> Nothing
+      ies                                  -> ies
+
+    exportsThisModule :: IE GhcPs -> Bool
+    exportsThisModule (IEModuleContents _ (L _ name)) = Just name == (unLoc <$> hsmodName)
+    exportsThisModule _                               = False
 
     mkModNameTag (L loc modName) =
       GhcTag { gtSrcSpan    = locA loc
