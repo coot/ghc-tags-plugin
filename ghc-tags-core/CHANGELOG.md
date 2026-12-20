@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- **Breaking**: add the `GtkRule` and `TkRule` kinds, and tag rewrite rules by
+  their names. The ctags kind `R` is parsed as `TkRule` rather than
+  `CharKind 'R'`. Rules whose names are empty or contain control characters,
+  e.g. tabs, are skipped. `compareTags` sorts rules after declarations with the
+  same name; `addQualifiedTags` does not qualify them.
 - **Breaking**: add the `GtkPatternMatch` and `TkPatternMatch` kinds. The ctags
   kind `P` is parsed as `TkPatternMatch` rather than `CharKind 'P'`.
 - **Breaking**: `getGhcTags` and `hsDeclsToGhcTags` require a `PatternMatches`

@@ -115,6 +115,17 @@ Pattern bindings in the `where` groups traversed by the plugin remain file-local
 A separate type signature replaces only the corresponding variable's definition
 in the same binding group, unless `--no-filter` is enabled.
 
+## ● Rewrite rules
+
+Rules in `RULES` pragmas produce tags of kind `R`, so a rule reported by
+`-ddump-rule-firings` can be found by its name, e.g. `:tag fold/build` in Vim.
+Names may contain spaces, which need no escaping, e.g. `:tag my rule`.
+Rules whose names contain tabs or other control characters are not tagged.
+
+Rules are sorted after declarations with the same name. `--exported-only` and
+`--no-locals` keep them, and `--qualified` does not add module-qualified names
+for them.
+
 ## ● Pattern matches
 
 To find where constructors and pattern synonyms are matched, enable:

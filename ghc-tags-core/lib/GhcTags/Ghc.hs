@@ -22,6 +22,7 @@ module GhcTags.Ghc
   ) where
 
 
+import           Data.Char     (GeneralCategory (..), generalCategory)
 import           Data.Containers.ListUtils (nubOrdOn)
 import           Data.List     (partition)
 import           Data.Maybe    (mapMaybe)
@@ -33,10 +34,7 @@ import qualified Data.Set as Set
 
 -- Ghc imports
 import           GHC.Types.SourceText (SourceText (..))
-#if   MIN_VERSION_GHC(9,8)
-import qualified GHC.Data.FastString as FastString
-#endif
-import           GHC.Data.FastString (bytesFS)
+import           GHC.Data.FastString (bytesFS, unpackFS)
 import           GHC_IMPORT(Binds)
                               ( HsBindLR (..)
                               , PatSynBind (..)
@@ -161,6 +159,7 @@ import           GHC.Hs       ( AnnDecl (..)
                               , LHsRecUpdFields (..)
 #endif
                               , LMatch
+                              , LRuleDecl
                               , LStmtLR
                               , ParStmtBlock (..)
                               , RuleDecl (..)
@@ -213,6 +212,9 @@ data GhcTagKind
     | GtkForeignImport
     | GtkForeignExport
 
+    -- | rewrite rule from a @RULES@ pragma
+    | GtkRule
+
     -- | constructor or pattern synonym matched by a pattern
     | GtkPatternMatch
 
@@ -228,8 +230,9 @@ data GhcTag = GhcTag {
   , gtKind       :: !GhcTagKind
     -- ^ tag's kind
   , gtIsExported :: !Bool
-    -- ^ 'True' iff the term is exported; always 'True' for pattern matches,
-    -- which are not file-local
+    -- ^ 'True' iff the term is exported; always 'True' for rewrite rules, which
+    -- cannot be hidden by an export list, and pattern matches, which are not
+    -- file-local
   , gtIsLocal    :: !Bool
     -- ^ 'True' iff the binding is nested inside another declaration
   , gtFFI        :: !(Maybe String)
@@ -360,6 +363,21 @@ mkGhcTag (L gtSrcSpan rdrName) gtKind gtIsExported =
                }
 
 
+-- | A rule name is an arbitrary string literal.  Control characters, e.g. tabs
+-- and newlines, would break the tags file format, and surrogates cannot be
+-- decoded from UTF-8.
+--
+isRuleTagName :: String -> Bool
+isRuleTagName name =
+     not (null name)
+  && all (\a -> case generalCategory a of
+            Control   -> False
+            Surrogate -> False
+            _         -> True
+         )
+         name
+
+
 -- | How to filter tags.
 --
 data Filter =
@@ -406,6 +424,7 @@ data PatternMatches =
 --  * /data type families/
 --  * /data type families instances/
 --  * /data type family instances constructors/
+--  * /rewrite rules/
 --  * /constructors and pattern synonyms matched by patterns/, see
 --    'PatternMatches'
 --
@@ -640,7 +659,7 @@ hsDeclsToGhcTags filterBindings patternMatches mies decls =
                   NoSourceText -> tag
                   -- TODO: add header information from '_mheader'
 #if MIN_VERSION_GHC(9,8)
-                  SourceText s -> tag { gtFFI = Just (FastString.unpackFS s) }
+                  SourceText s -> tag { gtFFI = Just (unpackFS s) }
 #else
                   SourceText s -> tag { gtFFI = Just s }
 #endif
@@ -655,11 +674,31 @@ hsDeclsToGhcTags filterBindings patternMatches mies decls =
       WarningD {}   -> tags
       AnnD {}       -> mkPatternMatchTags decLoc (declConPats hsDecl) ++ tags
 
-      -- TODO: Rules are named it would be nice to get them too
-      RuleD {}      -> mkPatternMatchTags decLoc (declConPats hsDecl) ++ tags
+      -- rewrite rules
+      RuleD _ HsRules { rds_rules } ->
+           mkRuleTag decLoc `mapMaybe` rds_rules
+        ++ mkPatternMatchTags decLoc (declConPats hsDecl)
+        ++ tags
+
       SpliceD {}    -> mkPatternMatchTags decLoc (declConPats hsDecl) ++ tags
       DocD {}       -> tags
       RoleAnnotD {} -> tags
+
+    -- tag of a rewrite rule, unless its name cannot be a tag name; rules are in
+    -- scope whatever the export list says
+    mkRuleTag :: SrcSpan -> LRuleDecl GhcPs -> Maybe GhcTag
+    mkRuleTag decLoc (L _ HsRule { rd_name = L loc name })
+      | isRuleTagName (unpackFS name)
+      = Just $ fixLoc decLoc
+          GhcTag { gtSrcSpan    = locA loc
+                 , gtTag        = bytesFS name
+                 , gtKind       = GtkRule
+                 , gtIsExported = True
+                 , gtIsLocal    = False
+                 , gtFFI        = Nothing
+                 }
+      | otherwise
+      = Nothing
 
     -- generate tags of all constructors of a type
     --

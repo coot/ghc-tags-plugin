@@ -2,7 +2,7 @@
 {-# LANGUAGE DeriveGeneric  #-}
 {-# LANGUAGE NamedFieldPuns #-}
 
-module Test.Ghc.Generators (ArbHsDecl (..), ArbClassModule (..), ArbFamilyModule (..), ArbPatternModule (..), ArbMatchModule (..)) where
+module Test.Ghc.Generators (ArbHsDecl (..), ArbClassModule (..), ArbFamilyModule (..), ArbPatternModule (..), ArbMatchModule (..), ArbRuleModule (..), RuleString (..)) where
 
 import Data.Char (isUpper, isAlphaNum, isSpace)
 import Data.List (intercalate, isPrefixOf, nub)
@@ -330,6 +330,41 @@ patternBindingSource name depth
   where
     child suffix = patternBindingSource (name ++ "_" ++ suffix) (depth - 1)
     wrap before after inner = before ++ inner ++ after
+
+
+newtype RuleString = RuleString String
+  deriving (Eq, Show)
+
+instance Arbitrary RuleString where
+    arbitrary = RuleString <$> frequency
+      [ (3, elements ["fold/build", "map", "x# ># x#", "", "!_TAG_rule"])
+      , (1, elements ["tab\there", "line\nbreak", "\NUL", "\SOH\DEL", "back\\slash", "\xD800"])
+      , (2, arbitrary)
+      ]
+    shrink (RuleString name) = RuleString <$> shrink name
+
+
+-- | Groups of rules, each in its own pragma, in a module which exports nothing.
+data ArbRuleModule = ArbRuleModule
+  { ruleModuleNames  :: [NonEmptyList RuleString]
+  , ruleModuleSource :: String
+  , ruleModuleAst    :: Located (HsModule GhcPs)
+  }
+
+instance Show ArbRuleModule where
+    show = ruleModuleSource
+
+instance Arbitrary ArbRuleModule where
+    arbitrary = ruleModule <$> resize 4 (listOf (resize 8 arbitrary))
+    shrink = map ruleModule . shrink . ruleModuleNames
+
+ruleModule :: [NonEmptyList RuleString] -> ArbRuleModule
+ruleModule names = ArbRuleModule names source (parseModule source)
+  where
+    source = unlines $ "module Example () where" : concatMap pragma names
+    pragma (NonEmpty rules) =
+      ["{-# RULES"] ++ zipWith rule ("  " : repeat "  ; ") rules ++ ["  #-}"]
+    rule prefix (RuleString name) = prefix ++ show name ++ " forall x. function x = x"
 
 
 -- Only constructors matched by patterns are named "Matched…"; constructors in

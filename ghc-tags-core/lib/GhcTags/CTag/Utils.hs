@@ -38,6 +38,7 @@ tagKindToChar tk = case tk of
     TkDataTypeFamilyInstance  -> Just 'D'
     TkForeignImport           -> Just 'I'
     TkForeignExport           -> Just 'E'
+    TkRule                    -> Just 'R'
     TkPatternMatch            -> Just 'P'
 
     CharKind c                -> Just c
@@ -66,6 +67,7 @@ charToTagKind c = case c of
      'D' -> TkDataTypeFamilyInstance
      'I' -> TkForeignImport
      'E' -> TkForeignExport
+     'R' -> TkRule
      'P' -> TkPatternMatch
 
      _   -> CharKind c

@@ -46,6 +46,7 @@ tests = testGroup "Tag"
     , testProperty "Eq:consistency"  (weakConsistency . getArbOrdTag)
     , testProperty "sort:idempotent" sortIdempotentProp
     , testProperty "pattern matches follow declarations" patternMatchesFollowDeclarationsProp
+    , testProperty "rules are between declarations and pattern matches" rulesFollowDeclarationsProp
     ]
   , testGroup "combineTags"
     [ testProperty "subset"       combineTags_subset
@@ -225,6 +226,47 @@ patternMatchesFollowDeclarationsProp (PatternMatchExample patternMatch other) =
     in checkCoverage
        $ cover 25 earlier "pattern match at an earlier location"
        $ compareTags patternMatch other === GT
+
+
+-- | A rewrite rule and another tag with the same name.
+--
+data RuleExample = RuleExample CTag CTag
+  deriving (Eq, Show)
+
+instance Arbitrary RuleExample where
+    arbitrary = do
+      ArbTag rule <- arbitrary
+      ArbTag other <- arbitrary
+      isPatternMatch <- frequency [(2, pure False), (1, pure True)]
+      pure $ fixRuleExample $ RuleExample rule $
+        if isPatternMatch then other { tagKind = TkPatternMatch } else other
+
+    shrink ex@(RuleExample rule other) =
+      filter (/= ex) . map fixRuleExample $
+           [ RuleExample rule' other | rule' <- shrinkTag rule ]
+        ++ [ RuleExample rule other' | other' <- shrinkTag other ]
+
+
+fixRuleExample :: RuleExample -> RuleExample
+fixRuleExample (RuleExample rule other) =
+    RuleExample
+      rule { tagKind = TkRule }
+      other { tagName = tagName rule
+            , tagKind = case tagKind other of
+                TkRule -> TkTerm
+                kind   -> kind
+            }
+
+
+rulesFollowDeclarationsProp :: RuleExample -> Property
+rulesFollowDeclarationsProp (RuleExample rule other) =
+    let isPatternMatch = tagKind other == TkPatternMatch
+        location = on compare tagFilePath rule other
+                <> on compare tagAddr rule other
+    in checkCoverage
+       $ cover 10 (not isPatternMatch && location == LT) "rule before a declaration"
+       $ cover 5 (isPatternMatch && location == GT) "rule after a pattern match"
+       $ compareTags rule other === if isPatternMatch then LT else GT
 
 
 --

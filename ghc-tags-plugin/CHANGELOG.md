@@ -6,6 +6,9 @@
   tags file, so a single `.ghc-tags-plugin/` entry in `.gitignore` covers them.
   Symlinks to the same tags file share a lock, and `gtp-check` uses the same
   lock as the plugin.
+- Tag rewrite rules from `RULES` pragmas by their names, using the new kind `R`.
+  They are sorted after declarations with the same name, are kept by
+  `--exported-only` and `--no-locals`, and are not qualified by `--qualified`.
 - Add `-p` or `--pattern-matches` to tag constructors and pattern synonyms
   matched by patterns, using the new kind `P`. Pattern-match tags are sorted
   after declarations with the same name, are kept by `--exported-only` and

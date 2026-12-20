@@ -126,6 +126,7 @@ genTagKind SingCTag =
             , pure TkDataTypeFamilyInstance
             , pure TkForeignImport
             , pure TkForeignExport
+            , pure TkRule
             , pure TkPatternMatch
             , CharKind <$> genChar
             , pure NoKind
@@ -135,7 +136,7 @@ genTagKind SingCTag =
     genChar = suchThat arbitrary
                        ( ((/= Char.Control) . Char.generalCategory)
                          /\ (/= ':')
-                         /\ (not . flip elem ("`λΛcgr≡⊢pCmifFdDIExMP" :: String))
+                         /\ (not . flip elem ("`λΛcgr≡⊢pCmifFdDIExMPR" :: String))
                        )
 
 shrinkTag' :: Tag tk -> [Tag tk]
