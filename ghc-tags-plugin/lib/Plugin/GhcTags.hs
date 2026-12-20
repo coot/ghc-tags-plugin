@@ -137,11 +137,15 @@ type GhcPsModule = HsModule
 --  * /data type families/                      /(standalone and associated)/
 --  * /data type families instances/            /(standalone and associated)/
 --  * /data type family instances constructors/ /(standalone and associated)/
+--  * /rewrite rules/
+--  * /constructors and pattern synonyms matched by patterns/
+--                                            /(with @--pattern-matches@)/
 --
 plugin :: Plugin
 plugin = GhcPlugins.defaultPlugin {
       parsedResultAction =
-      -- TODO: add warnings / errors to 'ParsedResult'
+      -- Messages are printed rather than added to 'ParsedResult': there,
+      -- @-Werror@ would turn the plugin's warnings into compilation errors.
        \args summary result@GhcPlugins.ParsedResult { GhcPlugins.parsedResultModule } ->
                      result <$ ghcTagsParserPlugin args summary parsedResultModule,
       driverPlugin       = ghcTagsDriverPlugin,

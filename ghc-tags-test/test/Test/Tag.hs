@@ -32,7 +32,6 @@ import qualified GhcTags.CTag as CTag
 import           Test.Tag.Generators
 
 
--- TODO add ETags test
 tests :: TestTree
 tests = testGroup "Tag"
   [ testGroup "compareTags"
