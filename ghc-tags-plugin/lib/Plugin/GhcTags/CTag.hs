@@ -50,6 +50,7 @@ headers options =
     , Header KindDescription haskellLang "D" "data type family instance"
     , Header KindDescription haskellLang "I" "foreign import"
     , Header KindDescription haskellLang "E" "foreign export"
+    , Header KindDescription haskellLang "R" "rewrite rule"
     , Header KindDescription haskellLang "P" "constructor or pattern synonym matched by a pattern"
     ]
   where

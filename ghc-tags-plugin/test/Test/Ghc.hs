@@ -6,9 +6,11 @@
 module Test.Ghc (tests) where
 
 import qualified Data.ByteString.Char8 as BSC
-import Data.Char (isAlphaNum, isSpace)
+import Data.Char (isAlphaNum, isControl, isSpace)
 import Data.Foldable (toList)
 import Data.List (sort, groupBy, isPrefixOf, isInfixOf, nub)
+import qualified Data.Text as Text
+import qualified Data.Text.Encoding as Text
 import GHC.Hs
 import GHC.Types.Name.Occurrence (occNameString)
 import GHC.Types.Name.Reader (rdrNameOcc)
@@ -29,6 +31,7 @@ tests = testGroup "Ghc"
     , testProperty "pattern-bound tags preserve locations, scope and filtering" patternBindingsProp
     , testProperty "pattern-match tags name matched constructors once per line" patternMatchesProp
     , testProperty "pattern-match tags leave declaration tags unchanged" patternMatchDeclarationsProp
+    , testProperty "rules are tagged at their names, unless they cannot be tag names" rulesProp
     ]
 
 instance Arbitrary Filter where
@@ -331,6 +334,38 @@ patternMatchDeclarationsProp filtering ArbMatchModule {matchModuleAst} =
        $ declarations IncludePatternMatches === excluded
 
 
+rulesProp :: ArbRuleModule -> Property
+rulesProp ArbRuleModule {ruleModuleNames, ruleModuleSource, ruleModuleAst} =
+    let names = [name | NonEmpty rules <- ruleModuleNames, RuleString name <- rules]
+        -- Rules are the only indented lines with a quote, and their names are
+        -- the only string literals.
+        locations =
+          [ (lineNumber, length before + 1)
+          | (lineNumber, line@(' ' : _)) <- zip [1 ..] (lines ruleModuleSource)
+          , (before, '"' : _) <- [break (== '"') line]
+          ]
+        isSurrogate c = c >= '\xD800' && c <= '\xDFFF'
+        isTagName name = not (null name) && not (any isControl name || any isSurrogate name)
+        expected = sort
+          [ (name, location, True, False)
+          | (name, location) <- zip names locations
+          , isTagName name
+          ]
+        actual = sort
+          [ (Text.unpack (Text.decodeUtf8 gtTag), location, gtIsExported, gtIsLocal)
+          | GhcTag {gtTag, gtKind = GtkRule, gtSrcSpan, gtIsExported, gtIsLocal}
+              <- getGhcTags RemoveTerms ExcludePatternMatches ruleModuleAst
+          , let location = case gtSrcSpan of
+                  RealSrcSpan span_ _ -> (srcSpanStartLine span_, srcSpanStartCol span_)
+                  UnhelpfulSpan {} -> (-1, -1)
+          ]
+    in checkCoverage
+       $ cover 20 (any (any isControl) names) "control characters"
+       $ cover 20 (any null names) "empty names"
+       $ cover 20 (any (\(NonEmpty rules) -> length rules > 1) ruleModuleNames) "several rules in a pragma"
+       $ actual === expected
+
+
 -- | The constructor of a tag kind, without the syntax it carries.
 kindName :: GhcTagKind -> String
 kindName kind = case kind of
@@ -355,4 +390,5 @@ kindName kind = case kind of
     GtkDataTypeFamilyInstance {}  -> "data family instance"
     GtkForeignImport              -> "foreign import"
     GtkForeignExport              -> "foreign export"
+    GtkRule                       -> "rule"
     GtkPatternMatch               -> "pattern match"
