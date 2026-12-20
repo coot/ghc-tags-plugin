@@ -14,7 +14,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ghc: ["9.6", "9.8", "9.10", "9.12", "9.14"]
+        ghc: ["9.6", "9.8", "9.10", "9.12.4", "9.14.1"]
         # macos-latest resolves to macOS 27 (Xcode 27) whose SDK .tbd stub
         # files use an architecture token that GHC's linker rejects:
         #   ld: tapi error: malformed file
