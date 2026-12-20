@@ -19,6 +19,8 @@
   data instances) and top-level type and data family instances as exported,
   whatever the export list says: instances are always exported. Constructors
   and record fields of data instances still follow the export list.
+- Mark all top-level declarations as exported in modules which export
+  themselves, e.g. `module M (module M)`.
 - `compareTags` sorts pattern matches after other tags with the same name;
   `addQualifiedTags` does not qualify them.
 - Extract term tags from pattern bindings, preserving each variable's location,

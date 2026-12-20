@@ -32,6 +32,7 @@ tests = testGroup "Ghc"
     , testProperty "pattern-match tags name matched constructors once per line" patternMatchesProp
     , testProperty "pattern-match tags leave declaration tags unchanged" patternMatchDeclarationsProp
     , testProperty "rules are tagged at their names, unless they cannot be tag names" rulesProp
+    , testProperty "a module exports its declarations by exporting itself" reexportsProp
     ]
 
 instance Arbitrary Filter where
@@ -364,6 +365,21 @@ rulesProp ArbRuleModule {ruleModuleNames, ruleModuleSource, ruleModuleAst} =
        $ cover 20 (any null names) "empty names"
        $ cover 20 (any (\(NonEmpty rules) -> length rules > 1) ruleModuleNames) "several rules in a pragma"
        $ actual === expected
+
+
+reexportsProp :: ArbReexportModule -> Property
+reexportsProp ArbReexportModule {reexportsItself, reexportModuleAst, equivalentModuleAst} =
+    let exports ast =
+          [ (BSC.unpack gtTag, kindName gtKind, gtIsExported, gtIsLocal)
+          | GhcTag {gtTag, gtKind, gtIsExported, gtIsLocal}
+              <- getGhcTags RetainAll ExcludePatternMatches ast
+          ]
+        expected = exports equivalentModuleAst
+    in checkCoverage
+       $ cover 30 reexportsItself "exports itself"
+       $ cover 30 (not reexportsItself) "exports another module"
+       $ cover 20 (any (\(_, _, _, local) -> local) expected) "local bindings"
+       $ exports reexportModuleAst === expected
 
 
 -- | The constructor of a tag kind, without the syntax it carries.
