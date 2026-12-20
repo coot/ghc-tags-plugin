@@ -2,6 +2,10 @@ name: Haskell CI
 
 on:
   pull_request:
+  # Pull requests can only restore caches created by themselves or by their base
+  # branch, so `master` needs to populate them.
+  push:
+    branches: [master]
 
 jobs:
   build:
@@ -14,6 +18,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
+        # GHC 9.12.5 and 9.14.2 ship semaphore-compat-2, which ghc-lib doesn't
+        # support yet, see https://github.com/digital-asset/ghc-lib/issues/632
         ghc: ["9.6", "9.8", "9.10", "9.12.4", "9.14.1"]
         # macos-latest resolves to macOS 27 (Xcode 27) whose SDK .tbd stub
         # files use an architecture token that GHC's linker rejects:
@@ -52,7 +58,7 @@ jobs:
         echo "TMPDIR=$RUNNER_TEMP"  >> $GITHUB_ENV
         echo "TMP=$RUNNER_TEMP"     >> $GITHUB_ENV
 
-    - uses: actions/checkout@v3
+    - uses: actions/checkout@v7
 
     - name: Use cabal.project.local.ci
       run: |
@@ -62,44 +68,55 @@ jobs:
     - name: Record dependencies
       id: record-deps
       run: |
-        cabal build all -f+ghc-lib --dry-run
+        # `ghc-lib` is only tested on Linux
+        if [ "$RUNNER_OS" == Linux ]; then
+          GHC_LIB_FLAG="-f+ghc-lib"
+        else
+          GHC_LIB_FLAG="-f-ghc-lib"
+        fi
+        cabal build all "$GHC_LIB_FLAG" --dry-run
         cat dist-newstyle/cache/plan.json | jq -r '."install-plan"[].id' | sort | uniq > dependencies.txt
 
     - name: Cache `cabal store`
       id: cabal-store
-      uses: actions/cache/restore@v3
+      uses: actions/cache/restore@v6
       with:
         path: ${{ steps.setup-haskell.outputs.cabal-store }}
-        key: cabal-store-${{ env.CACHE_VERSION }}-${{ runner.os }}-${{ matrix.ghc }}-${{ hashFiles('dependencies.txt') }}
-        restore-keys: cabal-store-${{ env.CACHE_VERSION }}-${{ runner.os }}-${{ matrix.ghc }}
+        key: cabal-store-${{ env.CACHE_VERSION }}-${{ runner.os }}-${{ steps.setup-haskell.outputs.ghc-version }}-${{ hashFiles('dependencies.txt') }}
+        restore-keys: cabal-store-${{ env.CACHE_VERSION }}-${{ runner.os }}-${{ steps.setup-haskell.outputs.ghc-version }}-
         enableCrossOsArchive: true
-
-    - name: Cache `dist-newstyle`
-      uses: actions/cache@v3
-      with:
-        path: |
-          dist-newstyle
-          !dist-newstyle/**/.git
-        key: cache-dist-${{ env.CACHE_VERSION }}-${{ runner.os }}-${{ matrix.ghc }}
 
     - name: Build dependencies
       run: cabal --builddir="$CABAL_BUILDDIR" build -f-ghc-lib --only-dependencies all
 
     - name: Build dependencies with `ghc-lib`
+      if: runner.os == 'Linux'
       run: cabal --builddir="$CABAL_BUILDDIR" build -f+ghc-lib --only-dependencies all
 
     - name: Save cache
-      uses: actions/cache/save@v3
+      uses: actions/cache/save@v6
       if: steps.cabal-store.outputs.cache-hit != 'true'
       with:
         path: ${{ steps.setup-haskell.outputs.cabal-store }}
-        key: cabal-store-${{ env.CACHE_VERSION }}-${{ runner.os }}-${{ matrix.ghc }}-${{ hashFiles('dependencies.txt') }}
+        key: cabal-store-${{ env.CACHE_VERSION }}-${{ runner.os }}-${{ steps.setup-haskell.outputs.ghc-version }}-${{ hashFiles('dependencies.txt') }}
+        enableCrossOsArchive: true
+
+    # Keep what was built when building dependencies fails.  The next run restores
+    # it by the key prefix, and saves the complete store under the main key.
+    - name: Save partial cache
+      uses: actions/cache/save@v6
+      if: (failure() || cancelled()) && steps.cabal-store.outputs.cache-hit != 'true'
+      with:
+        path: ${{ steps.setup-haskell.outputs.cabal-store }}
+        key: cabal-store-${{ env.CACHE_VERSION }}-${{ runner.os }}-${{ steps.setup-haskell.outputs.ghc-version }}-${{ hashFiles('dependencies.txt') }}-partial-${{ github.run_id }}-${{ github.run_attempt }}
         enableCrossOsArchive: true
 
     - name: build ghc-tags-core with `ghc-lib` [build]
+      if: runner.os == 'Linux'
       run: cabal --builddir="$CABAL_BUILDDIR" build -f+ghc-lib ghc-tags-core
 
     - name: ghc-tags-test `ghc-lib` [test]
+      if: runner.os == 'Linux'
       run: cabal --builddir="$CABAL_BUILDDIR" run -f+ghc-lib ghc-tags-test:test
 
     - name: Build projects [build]
