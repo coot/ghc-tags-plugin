@@ -3,6 +3,8 @@ name:                ghc-tags-plugin
 version:             1.1.0.0
 synopsis:            A compiler plugin which generates tags file from GHC parsed syntax tree.
 description:
+  A /GHC compiler plugin/ which takes parsed Haskell representation @HsModule GhcPs@
+  and extracts __tags__ information and saves it either in __ctags__ or
   __etags__ format.  For a standalone `ghc-tags` command look for or
   [ghc-tags](https://hackage.haskell.org/package/ghc-tags) or its
   [fork](https://github.com/coot/ghc-tags) (the fork is using
@@ -19,7 +21,7 @@ extra-doc-files:     CHANGELOG.md
                      README.md
 homepage:            https://github.com/coot/ghc-tags-plugin#readme
 bug-reports:         https://github.com/coot/ghc-tags-plugin/issues
-tested-with:         GHC == { 9.6, 9.8, 9.10, 9.12 }
+tested-with:         GHC == { 9.6, 9.8, 9.10, 9.12, 9.14 }
 
 -- Don't build gtp-check command by default; it's a development tool.
 flag gtp-check
