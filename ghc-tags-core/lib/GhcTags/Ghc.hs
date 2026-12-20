@@ -249,7 +249,8 @@ isExported Nothing   _name = True
 isExported (Just ies) (L _ name) =
     any (\ie -> ieName ie == Just name) ies
   where
-    -- TODO: the GHC's one is partial, and I got a panic error.
+    -- GHC's 'GHC.Hs.ImpExp.ieName' is partial: it panics on entries which do not
+    -- name a single entity.
     ieName :: IE GhcPs -> Maybe RdrName
 #if MIN_VERSION_GHC(9,10)
     ieName (IEVar _ (L _ n) _)            = Just $ ieWrappedName n
@@ -591,7 +592,6 @@ hsDeclsToGhcTags filterBindings patternMatches mies decls =
               ClsInstDecl { cid_poly_ty, cid_tyfam_insts, cid_datafam_insts, cid_binds, cid_sigs } ->
                   case cid_poly_ty of
 
-                    -- TODO: @hsbib_body :: LHsType GhcPs@
                     L _ HsSig { sig_body = body } ->
                       case mkLHsTypeTag decLoc body of
                         Nothing  ->       map (fixTagKind (unLoc body)) (tyFamTags ++ dataFamTags ++ bindsTags ++ sigsTags) ++ bindsPatternMatchTags ++ tags
@@ -1010,7 +1010,6 @@ hsDeclsToGhcTags filterBindings patternMatches mies decls =
     mkTyFamInstDeclTag exported decLoc decl@TyFamInstDecl { tfid_eqn } =
       case tfid_eqn of
 
-        -- TODO: should we check @feqn_rhs :: LHsType GhcPs@ as well?
         FamEqn { feqn_tycon } ->
           Just $ fixLoc decLoc $
             mkGhcTag (unSpanAnn feqn_tycon)
