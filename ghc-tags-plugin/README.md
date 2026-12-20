@@ -453,9 +453,10 @@ ghc: panic! (the 'impossible' happened)
 - Tag updates are written to a temporary file in the same `.ghc-tags-plugin`
   directory, and renamed over the destination only after a successful write.
   Interrupted compilation (including editor cancellation) leaves the previous
-  tags file intact.  Add `.ghc-tags-plugin/` to `.gitignore`. If tags were lost with an
-  older plugin version, rebuild the affected modules with `-fforce-recomp` to
-  regenerate them; an incremental build may skip those modules.
+  tags file intact.  The directory contains a `.gitignore` file, so `git`
+  ignores it.  If tags were lost with an older plugin version, rebuild the
+  affected modules with `-fforce-recomp` to regenerate them; an incremental
+  build may skip those modules.
 
 - If you are working on a larger project, it might be better to not collect all
   tags in a single `tags` file, since at every compilation step one will need

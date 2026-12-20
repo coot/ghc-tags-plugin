@@ -28,7 +28,7 @@ testAbortedInitialUpdate = withTestDirectory $ \dir -> do
     withAtomicFile (dir </> "tags") $ \h ->
       hPutStr h "discarded\n" >> pure False
     listDirectory dir >>= (@?= [".ghc-tags-plugin"])
-    listDirectory (pluginDirectory (dir </> "tags")) >>= (@?= [])
+    listDirectory (pluginDirectory (dir </> "tags")) >>= (@?= [".gitignore"])
 
 
 testSuccessfulUpdate :: Assertion
@@ -112,4 +112,4 @@ checkTagsFile :: FilePath -> FilePath -> String -> Assertion
 checkTagsFile dir path expected = do
     readFile path >>= (@?= expected)
     sort <$> listDirectory dir >>= (@?= [".ghc-tags-plugin", "tags"])
-    listDirectory (pluginDirectory path) >>= (@?= [])
+    listDirectory (pluginDirectory path) >>= (@?= [".gitignore"])

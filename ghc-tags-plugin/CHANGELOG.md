@@ -3,9 +3,9 @@
 ## Unreleased
 
 - Keep lock and temporary files in a `.ghc-tags-plugin` directory next to the
-  tags file, so a single `.ghc-tags-plugin/` entry in `.gitignore` covers them.
-  Symlinks to the same tags file share a lock, and `gtp-check` uses the same
-  lock as the plugin.
+  tags file. It contains a `.gitignore` file, so `git` ignores it without any
+  configuration. Symlinks to the same tags file share a lock, and `gtp-check`
+  uses the same lock as the plugin.
 - Tag rewrite rules from `RULES` pragmas by their names, using the new kind `R`.
   They are sorted after declarations with the same name, are kept by
   `--exported-only` and `--no-locals`, and are not qualified by `--qualified`.
