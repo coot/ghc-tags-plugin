@@ -21,6 +21,8 @@
   and record fields of data instances still follow the export list.
 - **Breaking**: add the `gtHeader` field to `GhcTag`, and write it to ctags as the
   `header` field of foreign imports.
+- **Breaking**: add the `gtIsLocal` field to `GhcTag`, which is `True` for bindings
+  nested inside declarations.
 - Fix the `ffi` field of foreign imports, which was missing with GHC 9.6 or
   newer; it is now the name of the foreign object rather than the quoted entity
   string. Tag imports of addresses, e.g. `"stdlib.h &free"`, `"dynamic"` and
