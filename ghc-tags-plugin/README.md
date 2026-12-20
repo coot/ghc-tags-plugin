@@ -245,9 +245,6 @@ First, install the plugin into Cabal's store:
 cabal install --lib ghc-tags-plugin --package-env=ghc-tags
 ```
 
-If installation encounters the GHC 9.14 dependency bounds described above,
-add `--allow-newer=pipes-safe:base,ghc-tags-pipes:base` to this command too.
-
 The named `ghc-tags` environment keeps this installation separate from the
 default GHC package environment. The configuration below loads the plugin
 through its package database, so it does not require selecting that environment.
