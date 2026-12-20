@@ -30,12 +30,61 @@ jobs:
         os: [ubuntu-latest, windows-latest, macos-15]
 
     steps:
+    # Resolve e.g. `9.10` to its newest release, in the same way and using the same
+    # list as `haskell-actions/setup`, so a new release isn't hidden by the cache.
+    - name: Resolve GHC version
+      env:
+        GHC: ${{ matrix.ghc }}
+        VERSIONS_URL: https://raw.githubusercontent.com/haskell-actions/setup/v2/src/versions.json
+      run: |
+        GHC_VERSION=$(curl -sSfL --retry 5 "$VERSIONS_URL" \
+          | jq -r --arg v "$GHC" 'first(.ghc[] | select(. == $v)) // first(.ghc[] | select(startswith($v + "."))) // $v' \
+          | tr -d '\r')
+
+        echo "GHC_VERSION=$GHC_VERSION"
+        echo "GHC_VERSION=$GHC_VERSION" >> $GITHUB_ENV
+
+    - name: Select GHC directory
+      run: |
+        case "$RUNNER_OS" in
+          Linux)   GHCUP_DIR="/usr/local/.ghcup";;
+          macOS)   GHCUP_DIR="$HOME/.ghcup";;
+          Windows) GHCUP_DIR="C:/ghcup";;
+        esac
+
+        echo "GHC_DIR=$GHCUP_DIR/ghc/$GHC_VERSION" >> $GITHUB_ENV
+        # `ImageOS` is the OS release, e.g. `ubuntu24`
+        echo "GHC_CACHE_KEY=ghc-v1-$ImageOS-$RUNNER_ARCH-$GHC_VERSION" >> $GITHUB_ENV
+
+    # `haskell-actions/setup` doesn't install GHC if `ghcup` can find it.
+    - name: Restore GHC
+      id: ghc-cache
+      uses: actions/cache/restore@v6
+      with:
+        path: ${{ env.GHC_DIR }}
+        key: ${{ env.GHC_CACHE_KEY }}
+
     - name: Install Haskell
       uses: haskell-actions/setup@v2
       id: setup-haskell
       with:
-        ghc-version: ${{ matrix.ghc }}
+        ghc-version: ${{ env.GHC_VERSION }}
         cabal-version: 3.16.1.0
+
+    # We don't use profiling libraries, and they take almost half of the space.
+    - name: Remove GHC profiling libraries
+      if: steps.ghc-cache.outputs.cache-hit != 'true'
+      run: |
+        find "$GHC_DIR" -type f \
+          \( -name '*_p.a' -o -name '*.p_hi' -o -name '*.p_dyn_hi' -o -name '*_p-ghc*' \) \
+          -delete
+
+    - name: Save GHC
+      uses: actions/cache/save@v6
+      if: steps.ghc-cache.outputs.cache-hit != 'true'
+      with:
+        path: ${{ env.GHC_DIR }}
+        key: ${{ env.GHC_CACHE_KEY }}
 
     - name: Select build directory
       run: |
