@@ -7,6 +7,12 @@ on:
   push:
     branches: [master]
 
+# Cancel outdated runs of pull requests, but let runs on `master` finish, so they
+# save their caches.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   build:
     runs-on: ${{ matrix.os }}
@@ -178,4 +184,4 @@ jobs:
       run: cabal --builddir="$CABAL_BUILDDIR" run ghc-tags-test:test
 
     - name: ghc-tags-test [benchmarks]
-      run: cabal build ghc-tags-test:benchmark
+      run: cabal --builddir="$CABAL_BUILDDIR" build ghc-tags-test:benchmark
