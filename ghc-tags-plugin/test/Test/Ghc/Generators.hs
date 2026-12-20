@@ -2,16 +2,17 @@
 {-# LANGUAGE DeriveGeneric  #-}
 {-# LANGUAGE NamedFieldPuns #-}
 
-module Test.Ghc.Generators (ArbHsDecl (..), ArbClassModule (..), ArbFamilyModule (..), ArbPatternModule (..), ArbMatchModule (..), ArbRuleModule (..), RuleString (..), ArbReexportModule (..)) where
+module Test.Ghc.Generators (ArbHsDecl (..), ArbClassModule (..), ArbFamilyModule (..), ArbPatternModule (..), ArbMatchModule (..), ArbRuleModule (..), RuleString (..), ArbReexportModule (..), ArbForeignModule (..), ForeignSource (..), foreignModuleAst) where
 
 import Data.Char (isUpper, isAlphaNum, isSpace)
+import Data.Foldable (toList)
 import Data.List (intercalate, isPrefixOf, nub)
 import qualified GHC.Data.EnumSet as EnumSet
 import GHC.Data.FastString (mkFastString)
 import GHC.Data.StringBuffer (stringToStringBuffer)
 import GHC.Generics (Generic)
 import GHC.Hs
-import GHC.LanguageExtensions.Type (Extension (TypeFamilies, ExplicitNamespaces, BangPatterns, ViewPatterns, NamedFieldPuns, ScopedTypeVariables, NPlusKPatterns, UnboxedTuples, UnboxedSums, LambdaCase, PatternSynonyms, Arrows, TypeApplications, TupleSections, MultiWayIf, TemplateHaskell, TemplateHaskellQuotes, StaticPointers, OverloadedRecordDot, ParallelListComp, TransformListComp, RecursiveDo, ImplicitParams))
+import GHC.LanguageExtensions.Type (Extension (TypeFamilies, ExplicitNamespaces, BangPatterns, ViewPatterns, NamedFieldPuns, ScopedTypeVariables, NPlusKPatterns, UnboxedTuples, UnboxedSums, LambdaCase, PatternSynonyms, Arrows, TypeApplications, TupleSections, MultiWayIf, TemplateHaskell, TemplateHaskellQuotes, StaticPointers, OverloadedRecordDot, ParallelListComp, TransformListComp, RecursiveDo, ImplicitParams, ForeignFunctionInterface, CApiFFI, GHCForeignImportPrim))
 #if MIN_VERSION_GLASGOW_HASKELL(9,12,0,0)
 import GHC.LanguageExtensions.Type (Extension (OrPatterns))
 #endif
@@ -419,6 +420,69 @@ declarationSource n declaration = case declaration of
     InstanceSource -> "instance Show (Type" ++ i ++ ") where show _ = local where local = []"
   where
     i = show n
+
+
+-- | A foreign import; its Haskell name is given by its position.
+data ForeignSource
+    -- | calling convention, header and C name
+    = ForeignFunction String (Maybe String) (Maybe String)
+    -- | address of a C object: header and C name
+    | ForeignLabel (Maybe String) (Maybe String)
+    -- | @"dynamic"@ or @"wrapper"@
+    | ForeignConversion String
+    -- | arbitrary entity
+    | ForeignPrim String
+  deriving (Eq, Show)
+
+instance Arbitrary ForeignSource where
+    arbitrary = frequency
+        [ (3, ForeignFunction <$> elements ["ccall", "capi"] <*> header <*> name)
+        , (2, ForeignLabel <$> header <*> name)
+        , (2, ForeignConversion <$> elements ["dynamic", "wrapper"])
+        , (2, ForeignPrim <$> elements ["primitive", "two words", "tab\there", "line\nbreak"])
+        ]
+      where
+        header = elements [Nothing, Just "math.h", Just "sys/types.h"]
+        name = elements [Nothing, Just "sin", Just "c_name1"]
+    shrink source = case source of
+        ForeignFunction convention header name ->
+             [ForeignFunction convention header' name | header' <- shrinkPart header]
+          ++ [ForeignFunction convention header name' | name' <- shrinkPart name]
+        ForeignLabel header name ->
+             [ForeignLabel header' name | header' <- shrinkPart header]
+          ++ [ForeignLabel header name' | name' <- shrinkPart name]
+        ForeignConversion _ -> []
+        ForeignPrim _ -> []
+      where
+        shrinkPart = maybe [] (const [Nothing])
+
+
+newtype ArbForeignModule = ArbForeignModule [ForeignSource]
+
+instance Show ArbForeignModule where
+    show (ArbForeignModule imports) = foreignModuleSource imports
+
+instance Arbitrary ArbForeignModule where
+    arbitrary = ArbForeignModule <$> resize 8 arbitrary
+    shrink (ArbForeignModule imports) = ArbForeignModule <$> shrink imports
+
+foreignModuleAst :: ArbForeignModule -> Located (HsModule GhcPs)
+foreignModuleAst (ArbForeignModule imports) =
+    parseModuleWith [ForeignFunctionInterface, CApiFFI, GHCForeignImportPrim] (foreignModuleSource imports)
+
+foreignModuleSource :: [ForeignSource] -> String
+foreignModuleSource imports = unlines $
+    "module Example where" : zipWith declaration [0 :: Int ..] imports
+  where
+    declaration i source =
+      "foreign import " ++ entity source ++ " foreign" ++ show i ++ " :: Int"
+
+    entity (ForeignFunction convention header name) =
+      convention ++ " " ++ show (unwords (toList header ++ toList name))
+    entity (ForeignLabel header name) =
+      "ccall " ++ show (unwords (toList header ++ ["&" ++ concat name]))
+    entity (ForeignConversion kind) = "ccall " ++ show kind
+    entity (ForeignPrim name) = "prim " ++ show name
 
 
 -- Only constructors matched by patterns are named "Matched…"; constructors in

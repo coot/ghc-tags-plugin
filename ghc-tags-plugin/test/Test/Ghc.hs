@@ -9,6 +9,7 @@ import qualified Data.ByteString.Char8 as BSC
 import Data.Char (isAlphaNum, isControl, isSpace)
 import Data.Foldable (toList)
 import Data.List (sort, groupBy, isPrefixOf, isInfixOf, nub)
+import Data.Maybe (fromMaybe)
 import qualified Data.Text as Text
 import qualified Data.Text.Encoding as Text
 import GHC.Hs
@@ -33,6 +34,7 @@ tests = testGroup "Ghc"
     , testProperty "pattern-match tags leave declaration tags unchanged" patternMatchDeclarationsProp
     , testProperty "rules are tagged at their names, unless they cannot be tag names" rulesProp
     , testProperty "a module exports its declarations by exporting itself" reexportsProp
+    , testProperty "foreign imports carry C names and headers" foreignImportsProp
     ]
 
 instance Arbitrary Filter where
@@ -380,6 +382,31 @@ reexportsProp ArbReexportModule {reexportsItself, reexportModuleAst, equivalentM
        $ cover 30 (not reexportsItself) "exports another module"
        $ cover 20 (any (\(_, _, _, local) -> local) expected) "local bindings"
        $ exports reexportModuleAst === expected
+
+
+foreignImportsProp :: ArbForeignModule -> Property
+foreignImportsProp ast@(ArbForeignModule imports) =
+    let -- the C name defaults to the Haskell name
+        expected = sort $ zipWith (\i source ->
+          let name = "foreign" ++ show (i :: Int)
+          in case source of
+               ForeignFunction _ header cName -> (name, Just (fromMaybe name cName), header)
+               ForeignLabel header cName      -> (name, Just (fromMaybe name cName), header)
+               ForeignConversion _            -> (name, Nothing, Nothing)
+               ForeignPrim entity
+                 | any isControl entity       -> (name, Nothing, Nothing)
+                 | otherwise                  -> (name, Just entity, Nothing)) [0 ..] imports
+        actual = sort
+          [ (BSC.unpack gtTag, gtFFI, gtHeader)
+          | GhcTag {gtTag, gtKind = GtkForeignImport, gtFFI, gtHeader}
+              <- getGhcTags RetainAll ExcludePatternMatches (foreignModuleAst ast)
+          ]
+    in checkCoverage
+       $ cover 20 (or [True | ForeignFunction _ (Just _) _ <- imports]) "functions with headers"
+       $ cover 20 (or [True | ForeignLabel (Just _) _ <- imports]) "addresses with headers"
+       $ cover 20 (or [True | ForeignConversion _ <- imports]) "dynamic and wrapper imports"
+       $ cover 20 (or [True | ForeignPrim entity <- imports, any isControl entity]) "control characters"
+       $ actual === expected
 
 
 -- | The constructor of a tag kind, without the syntax it carries.

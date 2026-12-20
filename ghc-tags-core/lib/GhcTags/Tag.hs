@@ -602,9 +602,9 @@ instance Semigroup (Tag tk) where
 ghcTagToTag :: SingTagKind tk -> DynFlags
             -> GhcTag -> Maybe (Tag tk)
 #if   MIN_VERSION_GHC(9,2)
-ghcTagToTag sing _dynFlags GhcTag { gtSrcSpan, gtTag, gtKind, gtIsExported, gtFFI } =
+ghcTagToTag sing _dynFlags GhcTag { gtSrcSpan, gtTag, gtKind, gtIsExported, gtFFI, gtHeader } =
 #else
-ghcTagToTag sing  dynFlags GhcTag { gtSrcSpan, gtTag, gtKind, gtIsExported, gtFFI } =
+ghcTagToTag sing  dynFlags GhcTag { gtSrcSpan, gtTag, gtKind, gtIsExported, gtFFI, gtHeader } =
 #endif
     case gtSrcSpan of
       UnhelpfulSpan {} -> Nothing
@@ -631,6 +631,7 @@ ghcTagToTag sing  dynFlags GhcTag { gtSrcSpan, gtTag, gtKind, gtIsExported, gtFF
 
           , tagFields     = (    staticField
                               <> ffiField
+                              <> headerField
                               <> kindField
                             ) sing
           }
@@ -681,6 +682,16 @@ ghcTagToTag sing  dynFlags GhcTag { gtSrcSpan, gtTag, gtKind, gtIsExported, gtFF
           case gtFFI of
             Nothing  -> mempty
             Just ffi -> [TagField "ffi" (Text.pack ffi)]
+
+    -- header field of foreign imports
+    headerField :: SingTagKind tk -> TagFields tk
+    headerField = \case
+      SingETag -> NoTagFields
+      SingCTag ->
+        TagFields $
+          case gtHeader of
+            Nothing     -> mempty
+            Just header -> [TagField "header" (Text.pack header)]
 
 
     -- 'TagFields' from 'GhcTagKind'
