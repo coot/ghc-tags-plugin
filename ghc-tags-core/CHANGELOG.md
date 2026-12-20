@@ -19,6 +19,12 @@
   data instances) and top-level type and data family instances as exported,
   whatever the export list says: instances are always exported. Constructors
   and record fields of data instances still follow the export list.
+- **Breaking**: add the `gtHeader` field to `GhcTag`, and write it to ctags as the
+  `header` field of foreign imports.
+- Fix the `ffi` field of foreign imports, which was missing with GHC 9.6 or
+  newer; it is now the name of the foreign object rather than the quoted entity
+  string. Tag imports of addresses, e.g. `"stdlib.h &free"`, `"dynamic"` and
+  `"wrapper"` imports.
 - Mark all top-level declarations as exported in modules which export
   themselves, e.g. `module M (module M)`.
 - `compareTags` sorts pattern matches after other tags with the same name;

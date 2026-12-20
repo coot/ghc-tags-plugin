@@ -33,7 +33,6 @@ import           Data.Set (Set)
 import qualified Data.Set as Set
 
 -- Ghc imports
-import           GHC.Types.SourceText (SourceText (..))
 import           GHC.Data.FastString (bytesFS, unpackFS)
 import           GHC_IMPORT(Binds)
                               ( HsBindLR (..)
@@ -109,18 +108,14 @@ import           GHC.Types.Name ( isBuiltInSyntax
 import           GHC.Hs       ( HsConDeclGADTDetails (..)
                               , HsModule (..)
                               , HsSigType (..)
-#if   MIN_VERSION_GHC(9,6)
-                              , CImportSpec (..) 
-#endif
+                              , CImportSpec (..)
 #if   MIN_VERSION_GHC(9,10)
                               , HasLoc
                               , SrcSpanAnnA
                               , locA
 #endif
                               )
-#if   MIN_VERSION_GHC(9,6)
-import           GHC.Types.ForeignCall (CCallTarget (..))
-#endif
+import           GHC.Types.ForeignCall (CCallTarget (..), Header (..))
 #if  !MIN_VERSION_GHC(9,10)
 import           GHC.Parser.Annotation (SrcSpanAnn' (..))
 #endif
@@ -236,7 +231,9 @@ data GhcTag = GhcTag {
   , gtIsLocal    :: !Bool
     -- ^ 'True' iff the binding is nested inside another declaration
   , gtFFI        :: !(Maybe String)
-    -- ^ @ffi@ import
+    -- ^ name of the imported foreign object
+  , gtHeader     :: !(Maybe String)
+    -- ^ header file of a foreign import
   }
 
 type GhcTags = [GhcTag]
@@ -333,6 +330,7 @@ mkGhcTag (L gtSrcSpan rdrName) gtKind gtIsExported =
                , gtIsExported
                , gtIsLocal = False
                , gtFFI = Nothing
+               , gtHeader = Nothing
                }
 
       Qual _ occName ->
@@ -342,6 +340,7 @@ mkGhcTag (L gtSrcSpan rdrName) gtKind gtIsExported =
                , gtIsExported
                , gtIsLocal = False
                , gtFFI = Nothing
+               , gtHeader = Nothing
                }
 
       -- Orig is the only one we are interested in
@@ -352,6 +351,7 @@ mkGhcTag (L gtSrcSpan rdrName) gtKind gtIsExported =
                , gtIsExported
                , gtIsLocal = False
                , gtFFI = Nothing
+               , gtHeader = Nothing
                }
 
       Exact eName ->
@@ -361,15 +361,16 @@ mkGhcTag (L gtSrcSpan rdrName) gtKind gtIsExported =
                , gtIsExported
                , gtIsLocal = False
                , gtFFI = Nothing
+               , gtHeader = Nothing
                }
 
 
--- | A rule name is an arbitrary string literal.  Control characters, e.g. tabs
--- and newlines, would break the tags file format, and surrogates cannot be
--- decoded from UTF-8.
+-- | Check if a string literal, e.g. a rule name, can be written to a tags file.
+-- Control characters, e.g. tabs and newlines, would break the tags file format,
+-- and surrogates cannot be decoded from UTF-8.
 --
-isRuleTagName :: String -> Bool
-isRuleTagName name =
+isPlainText :: String -> Bool
+isPlainText name =
      not (null name)
   && all (\a -> case generalCategory a of
             Control   -> False
@@ -459,6 +460,7 @@ getGhcTags filterBindings patternMatches (L _ HsModule { hsmodName, hsmodDecls, 
              , gtIsExported = True
              , gtIsLocal    = False
              , gtFFI        = Nothing
+             , gtHeader     = Nothing
              }
 
 
@@ -656,24 +658,29 @@ hsDeclsToGhcTags filterBindings patternMatches mies decls =
       ForD _ foreignDecl ->
         case foreignDecl of
 #if MIN_VERSION_GHC(9,6)
-          ForeignImport { fd_fi = CImport _ _ _mheader _ CLabel {} } -> tags
-          ForeignImport { fd_fi = CImport _ _ _mheader _ CWrapper } -> tags
-          ForeignImport { fd_fi = CImport _ _ _mheader _ (CFunction DynamicTarget) } -> tags
-          ForeignImport { fd_fi = CImport _ _ _mheader _ (CFunction ((StaticTarget sourceText _ _ _))), fd_name } ->
+          ForeignImport { fd_name, fd_fi = CImport _ _ _ header spec } ->
 #else
-          ForeignImport { fd_name, fd_fi = CImport _ _ _mheader _ (L _ sourceText) } ->
+          ForeignImport { fd_name, fd_fi = CImport _ _ header spec _ } ->
 #endif
-                case sourceText of
-                  NoSourceText -> tag
-                  -- TODO: add header information from '_mheader'
-#if MIN_VERSION_GHC(9,8)
-                  SourceText s -> tag { gtFFI = Just (unpackFS s) }
-#else
-                  SourceText s -> tag { gtFFI = Just s }
-#endif
-              : tags
+              (mkGhcTag' decLoc (unSpanAnn fd_name) GtkForeignImport)
+                { gtFFI    = foreignName >>= fieldText
+                , gtHeader = header >>= \(Header _ path) -> fieldText path
+                }
+            : tags
             where
-              tag = mkGhcTag' decLoc (unSpanAnn fd_name) GtkForeignImport
+              -- @"dynamic"@ and @"wrapper"@ imports convert between functions
+              -- and function pointers, they do not name a foreign object
+              foreignName = case spec of
+                CFunction (StaticTarget _ name _ _) -> Just name
+                CLabel name                         -> Just name
+                CFunction DynamicTarget             -> Nothing
+                CWrapper                            -> Nothing
+
+              -- entities of some calling conventions, e.g. @javascript@, are
+              -- arbitrary strings
+              fieldText text = case unpackFS text of
+                text' | isPlainText text' -> Just text'
+                      | otherwise         -> Nothing
 
           ForeignExport { fd_name } ->
               mkGhcTag' decLoc (unSpanAnn fd_name) GtkForeignExport
@@ -696,7 +703,7 @@ hsDeclsToGhcTags filterBindings patternMatches mies decls =
     -- scope whatever the export list says
     mkRuleTag :: SrcSpan -> LRuleDecl GhcPs -> Maybe GhcTag
     mkRuleTag decLoc (L _ HsRule { rd_name = L loc name })
-      | isRuleTagName (unpackFS name)
+      | isPlainText (unpackFS name)
       = Just $ fixLoc decLoc
           GhcTag { gtSrcSpan    = locA loc
                  , gtTag        = bytesFS name
@@ -704,6 +711,7 @@ hsDeclsToGhcTags filterBindings patternMatches mies decls =
                  , gtIsExported = True
                  , gtIsLocal    = False
                  , gtFFI        = Nothing
+                 , gtHeader     = Nothing
                  }
       | otherwise
       = Nothing

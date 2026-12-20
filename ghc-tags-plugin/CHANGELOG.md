@@ -9,6 +9,9 @@
 - Tag rewrite rules from `RULES` pragmas by their names, using the new kind `R`.
   They are sorted after declarations with the same name, are kept by
   `--exported-only` and `--no-locals`, and are not qualified by `--qualified`.
+- Add the header file of foreign imports to ctags as the `header` field, restore
+  the `ffi` field, which was missing with GHC 9.6 or newer, and tag imports of
+  addresses, e.g. `"stdlib.h &free"`, `"dynamic"` and `"wrapper"` imports.
 - Declarations of modules which export themselves, e.g. `module M (module M)`,
   are no longer marked as file-local, nor dropped by `--exported-only`.
 - Add `-p` or `--pattern-matches` to tag constructors and pattern synonyms

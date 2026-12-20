@@ -26,6 +26,7 @@ headers options =
 
     , Header FieldDescription haskellLang "type" "type of expression"
     , Header FieldDescription haskellLang "ffi"  "foreign object name"
+    , Header FieldDescription haskellLang "header" "header file of a foreign import"
     , Header FieldDescription haskellLang "file" "not exported term"
     , Header FieldDescription haskellLang "instance" "class, type or data type instance"
     , Header FieldDescription haskellLang "Kind" "kind of a type"
