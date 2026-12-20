@@ -51,6 +51,5 @@ withTagsFileLock tagsFile mode io = do
 tagsLockFilePath :: FilePath -> IO FilePath
 tagsLockFilePath tagsFile = do
     canonical <- canonicalizePath tagsFile
-    let dir = pluginDirectory canonical
-    createDirectoryIfMissing False dir
+    dir <- createPluginDirectory canonical
     pure $ dir </> takeFileName canonical ++ ".lock"

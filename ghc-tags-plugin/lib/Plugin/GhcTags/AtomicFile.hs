@@ -2,7 +2,7 @@ module Plugin.GhcTags.AtomicFile (withAtomicFile) where
 
 import Control.Exception (bracket, finally)
 import Control.Monad (when)
-import System.Directory (canonicalizePath, copyPermissions, createDirectoryIfMissing, removeFile, renameFile)
+import System.Directory (canonicalizePath, copyPermissions, removeFile, renameFile)
 import System.FilePath (takeFileName)
 import System.IO (Handle, hClose, openBinaryTempFile)
 import System.IO.Error (catchIOError, isDoesNotExistError)
@@ -23,8 +23,7 @@ withAtomicFile path write = do
     -- the final rename updates the target rather than replacing the symlink.
     -- Falls back to the original path on the first write (file doesn't exist).
     dest <- canonicalizePath path `catchIOError` \_ -> pure path
-    let tmpDir = pluginDirectory dest
-    createDirectoryIfMissing False tmpDir
+    tmpDir <- createPluginDirectory dest
     bracket
       (openBinaryTempFile tmpDir (takeFileName dest ++ ".tmp"))
       (\(tmp, h) -> hClose h `finally` removeTemp tmp)
