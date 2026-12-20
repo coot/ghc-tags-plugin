@@ -2,7 +2,8 @@ documentation: True
 tests: True
 benchmarks: True
 flags: +gtp-check
-jobs: 2
+jobs: $ncpus
+semaphore: True
 
 package ghc-tags-core
   ghc-options: -Werror
