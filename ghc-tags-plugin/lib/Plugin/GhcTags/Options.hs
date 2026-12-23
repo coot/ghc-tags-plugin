@@ -7,6 +7,7 @@ module Plugin.GhcTags.Options
   , ParserResult (..)
   , Filter (..)
   , PatternMatches (..)
+  , DerivedInstances (..)
   , runOptionParser
   ) where
 
@@ -15,7 +16,7 @@ import           Data.Monoid (Last (..))
 import           Data.Functor.Identity (Identity (..))
 import           Options.Applicative
 
-import           GhcTags.Ghc (Filter (..), PatternMatches (..))
+import           GhcTags.Ghc (Filter (..), PatternMatches (..), DerivedInstances (..))
 
 
 etagsParser :: Parser Bool
@@ -72,6 +73,15 @@ patternMatchesParser =
           <> help "also generate tags for constructors and pattern synonyms matched by patterns"
         )
 
+derivedInstancesParser :: Parser DerivedInstances
+derivedInstancesParser =
+        bool ExcludeDerivedInstances IncludeDerivedInstances
+    <$> switch (
+             short 'D'
+          <> long "derived-instances"
+          <> help "also generate tags for derived instances, from deriving clauses and standalone deriving declarations"
+        )
+
 filterParser :: Parser Filter
 filterParser =
         bool RemoveTerms RetainAll
@@ -113,6 +123,10 @@ data Options f = Options
     -- ^ Also generate tags for constructors and pattern synonyms matched by
     -- patterns; disabled by default.
 
+  , derivedInstances :: DerivedInstances
+    -- ^ Also generate tags for derived instances, from deriving clauses and
+    -- standalone deriving declarations; disabled by default.
+
   , filterOption :: Filter
     -- ^ Retain signatures and definitions; filtering is enabled by default.
   }
@@ -131,6 +145,7 @@ parseOtions = Options
          <*> exportedOnlyParser
          <*> noLocalsParser
          <*> patternMatchesParser
+         <*> derivedInstancesParser
          <*> filterParser
 
 
@@ -145,7 +160,7 @@ runOptionParser :: [String]
 runOptionParser = fmap defaultOptions . execParserPure defaultPrefs parserInfo
   where
     defaultOptions :: Options Last -> Options Identity
-    defaultOptions Options { etags, stream, filePath, debug, qualified, exportedOnly, noLocals, patternMatches, filterOption } =
+    defaultOptions Options { etags, stream, filePath, debug, qualified, exportedOnly, noLocals, patternMatches, derivedInstances, filterOption } =
         Options {
             etags,
             stream,
@@ -155,6 +170,7 @@ runOptionParser = fmap defaultOptions . execParserPure defaultPrefs parserInfo
             exportedOnly,
             noLocals,
             patternMatches,
+            derivedInstances,
             filterOption
           }
       where

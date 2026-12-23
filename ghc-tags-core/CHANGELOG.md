@@ -9,6 +9,10 @@
   which distinguish visible and invisible binders.
 - Tag class instances whose heads contain kind applications or parentheses, e.g.
   `instance C @Type Int` or `instance (C Int)`.
+- **Breaking**: `getGhcTags` and `hsDeclsToGhcTags` require a `DerivedInstances`
+  argument after `PatternMatches`. Pass `ExcludeDerivedInstances` for the
+  previous behaviour, or `IncludeDerivedInstances` to also tag instances derived
+  by `deriving` clauses and standalone deriving declarations.
 
 ## 1.1.0.0 -- 2026-12-20
 

@@ -18,6 +18,7 @@ module GhcTags.Ghc
   , FamilyBinder (..)
   , Filter (..)
   , PatternMatches (..)
+  , DerivedInstances (..)
   , getGhcTags
   , hsDeclsToGhcTags
   ) where
@@ -49,11 +50,14 @@ import           GHC_IMPORT(Decls)
                               , FamilyDecl (..)
                               , FamilyInfo (..)
                               , FamilyResultSig (..)
+                              , DerivClauseTys (..)
+                              , DerivDecl (..)
                               , ForeignDecl (..)
                               , LHsDecl
                               , HsConDeclH98Details
                               , HsDecl (..)
                               , HsDataDefn (..)
+                              , HsDerivingClause (..)
                               , InstDecl (..)
                               , TyClDecl (..)
                               , TyFamInstDecl (..)
@@ -86,14 +90,18 @@ import           GHC.Hs.Type
                               , HsKind
                               , HsTyVarBndr (..)
                               , HsType (..)
-                              , HsWildCardBndrs
+                              , HsWildCardBndrs (..)
+                              , mkHsAppTy
                               , mkHsWildCardBndrs
+                              , parenthesizeHsType
                               , LFieldOcc
                               , LHsQTyVars (..)
                               , LHsSigType
                               , LHsType
                               )
 
+import           GHC.Hs.Utils   (nlHsTyVar)
+import           GHC.Types.Basic (PromotionFlag (..), opPrec)
 import           GHC.Types.SrcLoc
                                 ( GenLocated (..)
                                 , Located
@@ -421,6 +429,15 @@ data PatternMatches =
     -- ^ also tag pattern matches, using 'GtkPatternMatch'
   deriving (Eq, Show)
 
+-- | Whether to tag derived instances, from both @deriving@ clauses and
+-- standalone deriving declarations.  They are tagged like class instances
+-- written by hand, which are always tagged.
+--
+data DerivedInstances =
+    ExcludeDerivedInstances
+  | IncludeDerivedInstances
+  deriving (Eq, Show)
+
 -- | Generate tags for a module - simple walk over the syntax tree.
 --
 -- Supported identifiers:
@@ -433,7 +450,7 @@ data PatternMatches =
 --  * /type synonyms/
 --  * /type classes/
 --  * /type class members/
---  * /type class instances/
+--  * /type class instances/, for derived ones see 'DerivedInstances'
 --  * /type class instance members/
 --  * /type families/
 --  * /type family instances/
@@ -449,12 +466,14 @@ getGhcTags :: Filter
            -- signature in the same binding group
            -> PatternMatches
            -- ^ whether to tag pattern matches
+           -> DerivedInstances
+           -- ^ whether to tag derived instances
            -> Located GhcPsModule
            -> GhcTags
-getGhcTags filterBindings patternMatches (L _ HsModule { hsmodName, hsmodDecls, hsmodExports }) =
+getGhcTags filterBindings patternMatches derivedInstances (L _ HsModule { hsmodName, hsmodDecls, hsmodExports }) =
        maybeToList (mkModNameTag <$> hsmodName)
     ++
-       hsDeclsToGhcTags filterBindings patternMatches mies hsmodDecls
+       hsDeclsToGhcTags filterBindings patternMatches derivedInstances mies hsmodDecls
   where
     -- A module which exports itself, e.g. @module M (module M)@, exports all its
     -- top level declarations, as if it had no export list.
@@ -480,10 +499,11 @@ getGhcTags filterBindings patternMatches (L _ HsModule { hsmodName, hsmodDecls, 
 
 hsDeclsToGhcTags :: Filter
                  -> PatternMatches
+                 -> DerivedInstances
                  -> Maybe [IE GhcPs]
                  -> [LHsDecl GhcPs]
                  -> GhcTags
-hsDeclsToGhcTags filterBindings patternMatches mies decls =
+hsDeclsToGhcTags filterBindings patternMatches derivedInstances mies decls =
     onePatternMatchPerLine (reverse (Foldable.foldl' go [] decls))
   where
     signatures = signatureNames [ sig | L _ (SigD _ sig) <- decls ]
@@ -563,13 +583,15 @@ hsDeclsToGhcTags filterBindings patternMatches mies decls =
           -- data declaration:
           --   type,
           --   constructors,
-          --   record fields
+          --   record fields,
+          --   derived instances
           --
           DataDecl { tcdLName, tcdDataDefn } ->
             case tcdDataDefn of
               HsDataDefn { dd_cons, dd_kindSig } ->
                      mkGhcTag' decLoc (unSpanAnn tcdLName) (GtkTypeConstructor (unLoc <$> dd_kindSig))
                    : (mkConsTags decLoc (unSpanAnn tcdLName) . unLoc) `concatMap` dd_cons
+                  ++ mkDerivingTags decLoc (unSpanAnn tcdLName) tcdDataDefn
                   ++ tags
 
           -- Type class declaration:
@@ -637,7 +659,10 @@ hsDeclsToGhcTags filterBindings patternMatches mies decls =
                                 . maybe (mkSigTags decLoc) (mkClsMemberTags decLoc) className . unLoc)
                                 `concatMap` cid_sigs
 
-                  fixTagKind body a = a { gtKind = GtkTypeClassInstanceMember body }
+                  fixTagKind body a = case gtKind a of
+                    -- derived by an associated data instance
+                    GtkTypeClassInstance {} -> a
+                    _                       -> a { gtKind = GtkTypeClassInstanceMember body }
 
           -- data family instance; exported like class instances
           DataFamInstD { dfid_inst } ->
@@ -650,8 +675,9 @@ hsDeclsToGhcTags filterBindings patternMatches mies decls =
               Just tag -> tag : tags
 
 
-      -- deriving declaration
-      DerivD {} -> tags
+      -- standalone deriving declaration; exported like class instances
+      DerivD _ DerivDecl { deriv_type = HsWC { hswc_body = L _ HsSig { sig_body } } } ->
+        maybeToList (mkDerivedInstanceTag decLoc sig_body) ++ tags
 
       -- value declaration
       ValD _ hsBind  -> uncurry (++) (mkHsBindLRTags (isExported mies) signatures decLoc hsBind) ++ tags
@@ -998,6 +1024,40 @@ hsDeclsToGhcTags filterBindings patternMatches mies decls =
       <$> hsTypeTagName hsType
 
 
+    -- used to generate tag of a derived instance, unless they are excluded
+    mkDerivedInstanceTag :: SrcSpan
+                         -- declaration's 'SrcSpan'
+                         -> LHsType GhcPs
+                         -> Maybe GhcTag
+    mkDerivedInstanceTag decLoc hsType =
+      case derivedInstances of
+        ExcludeDerivedInstances -> Nothing
+        IncludeDerivedInstances -> mkLHsTypeTag decLoc hsType
+
+
+    -- instances derived by @deriving@ clauses of a data type; the class is
+    -- applied to the name of the type, without its arguments, since the parsed
+    -- clause does not determine how many of them the instance has
+    mkDerivingTags :: SrcSpan
+                   -- declaration's 'SrcSpan'
+                   -> Located RdrName
+                   -- type name
+                   -> HsDataDefn GhcPs
+                   -> GhcTags
+    mkDerivingTags decLoc tyName HsDataDefn { dd_derivs } =
+        (mkDerivedInstanceTag decLoc . instanceHead) `mapMaybe`
+          concatMap (clauseTypes . unLoc . deriv_clause_tys . unLoc) dd_derivs
+      where
+        clauseTypes :: DerivClauseTys GhcPs -> [LHsSigType GhcPs]
+        clauseTypes (DctSingle _ ty)  = [ty]
+        clauseTypes (DctMulti  _ tys) = tys
+
+        instanceHead :: LHsSigType GhcPs -> LHsType GhcPs
+        instanceHead (L _ HsSig { sig_body }) =
+          parenthesizeHsType opPrec sig_body
+            `mkHsAppTy` nlHsTyVar NotPromoted (unLoc tyName)
+
+
     hsTypeTagName :: HsType GhcPs -> Maybe (Located RdrName)
     hsTypeTagName hsType =
       case hsType of
@@ -1037,6 +1097,7 @@ hsDeclsToGhcTags filterBindings patternMatches mies decls =
                            True)
               : (mkConsTags decLoc (unSpanAnn feqn_tycon) . unLoc)
                 `concatMap` dd_cons
+             ++ mkDerivingTags decLoc (unSpanAnn feqn_tycon) feqn_rhs
 
 
     -- type family instance declaration

@@ -7,6 +7,9 @@
   are quantified, e.g. `forall k. (a :: k) -> Type`.
 - Tag class instances whose heads contain kind applications or parentheses, e.g.
   `instance C @Type Int` or `instance (C Int)`.
+- Add `-D` or `--derived-instances` to tag derived instances, from both
+  `deriving` clauses and standalone deriving declarations, like class instances
+  written by hand.
 
 ## 1.1.0.0 -- 2026-12-20
 

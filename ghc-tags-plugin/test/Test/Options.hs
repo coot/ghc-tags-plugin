@@ -11,6 +11,7 @@ tests :: TestTree
 tests = testGroup "Options"
     [ testProperty "filtering defaults on and accepts both disabling flags" filterOptionsProp
     , testProperty "pattern matches default off and accept both enabling flags" patternMatchesOptionsProp
+    , testProperty "derived instances default off and accept both enabling flags" derivedInstancesOptionsProp
     ]
 
 -- | How a switch is passed: not at all, or using its long or short form.
@@ -73,4 +74,30 @@ patternMatchesOptionsProp flag =
              patternMatches options
              ===
              patternMatchesFlagToPatternMatches flag
+           _ -> counterexample ("Failed to parse " ++ show args) False
+
+
+derivedInstancesFlagToFlag :: SwitchArg -> Maybe String
+derivedInstancesFlagToFlag LongArg  = Just "--derived-instances"
+derivedInstancesFlagToFlag ShortArg = Just "-D"
+derivedInstancesFlagToFlag NoArg    = Nothing
+
+derivedInstancesFlagToDerivedInstances :: SwitchArg -> DerivedInstances
+derivedInstancesFlagToDerivedInstances LongArg  = IncludeDerivedInstances
+derivedInstancesFlagToDerivedInstances ShortArg = IncludeDerivedInstances
+derivedInstancesFlagToDerivedInstances NoArg    = ExcludeDerivedInstances
+
+
+derivedInstancesOptionsProp :: SwitchArg -> Property
+derivedInstancesOptionsProp flag =
+    let args = maybeToList (derivedInstancesFlagToFlag flag)
+    in checkCoverage
+       $ cover 10 (flag == NoArg) "default"
+       $ cover 10 (flag == LongArg) "long flag"
+       $ cover 10 (flag == ShortArg) "short flag"
+       $ case runOptionParser args of
+           Success options ->
+             derivedInstances options
+             ===
+             derivedInstancesFlagToDerivedInstances flag
            _ -> counterexample ("Failed to parse " ++ show args) False

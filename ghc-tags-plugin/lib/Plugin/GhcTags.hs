@@ -132,6 +132,7 @@ type GhcPsModule = HsModule
 --  * /type classes/
 --  * /type class members/
 --  * /type class instances/
+--  * /derived type class instances/          /(with @--derived-instances@)/
 --  * /type families/                           /(standalone and associated)/
 --  * /type family instances/                   /(standalone and associated)/
 --  * /data type families/                      /(standalone and associated)/
@@ -386,7 +387,7 @@ updateTags timings opts@Options { etags, stream, filePath = Identity tagsFile, d
                        . mapMaybe (ghcTagToTag SingCTag dynFlags)
                                               -- translate 'GhcTag' to 'Tag'
                        . selectGhcTags opts
-                       . getGhcTags (filterOption opts) (patternMatches opts)
+                       . getGhcTags (filterOption opts) (patternMatches opts) (derivedInstances opts)
                                               -- generate 'GhcTag's
                        $ lmodule
 
@@ -496,7 +497,7 @@ updateTags timings opts@Options { etags, stream, filePath = Identity tagsFile, d
                          . mapMaybe (ghcTagToTag SingCTag dynFlags)
                                                 -- translate 'GhcTag' to 'Tag'
                          . selectGhcTags opts
-                         . getGhcTags (filterOption opts) (patternMatches opts)
+                         . getGhcTags (filterOption opts) (patternMatches opts) (derivedInstances opts)
                                                 -- generate 'GhcTag's
                          $ lmodule
 
@@ -602,7 +603,7 @@ updateTags timings opts@Options { etags, stream, filePath = Identity tagsFile, d
                            . qualifyTags opts ms_mod
                            . mapMaybe (ghcTagToTag SingETag dynFlags)
                            . selectGhcTags opts
-                           . getGhcTags (filterOption opts) (patternMatches opts)
+                           . getGhcTags (filterOption opts) (patternMatches opts) (derivedInstances opts)
                            $ lmodule
 
                       combined :: [ETag]
@@ -674,7 +675,7 @@ ghcTagsMetaHook options dynFlags request expr =
                              $ mapMaybe (fmap (fixTagFilePath cwd tagsDir)
                                          . ghcTagToTag sing dynFlags)
                              $ selectGhcTags opts
-                             $ hsDeclsToGhcTags (filterOption opts) (patternMatches opts) Nothing decls
+                             $ hsDeclsToGhcTags (filterOption opts) (patternMatches opts) (derivedInstances opts) Nothing decls
             if etags
               then do
                 pr <- timedNF timings ParseTags $ ETag.parseTagsFileRecovering tagsContent

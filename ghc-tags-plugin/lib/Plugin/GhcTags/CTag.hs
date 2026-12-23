@@ -10,7 +10,7 @@ import           Data.Version
 
 import           Paths_ghc_tags_plugin
 
-import           Plugin.GhcTags.Options (Options (..), Filter (..), PatternMatches (..))
+import           Plugin.GhcTags.Options (Options (..), Filter (..), PatternMatches (..), DerivedInstances (..))
 import           GhcTags.CTag.Header
 
 
@@ -67,6 +67,7 @@ displayOptions Options { etags,
                          exportedOnly,
                          noLocals,
                          patternMatches,
+                         derivedInstances,
                          filterOption } =
     Text.intercalate " " $
       [ "--etags"  | etags ]
@@ -82,6 +83,8 @@ displayOptions Options { etags,
       [ "--no-locals" | noLocals ]
       ++
       [ "--pattern-matches" | IncludePatternMatches <- pure patternMatches ]
+      ++
+      [ "--derived-instances" | IncludeDerivedInstances <- pure derivedInstances ]
       ++
       [ "--no-filter" | RetainAll <- pure filterOption ]
       ++
