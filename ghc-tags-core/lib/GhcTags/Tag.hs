@@ -106,7 +106,8 @@ import           SrcLoc       ( SrcSpan (..)
                               )
 #endif
 
-import           GhcTags.Ghc  ( GhcTag (..)
+import           GhcTags.Ghc  ( FamilyBinder (..)
+                              , GhcTag (..)
                               , GhcTagKind (..)
                               )
 #if   MIN_VERSION_GHC(9,0)
@@ -707,16 +708,8 @@ ghcTagToTag sing  dynFlags GhcTag { gtSrcSpan, gtTag, gtKind, gtIsExported, gtFF
             mkField "instance" hsType
 
           GtkTypeFamily (Just (hsTyVars, hsKind)) ->
-            TagFields
-              [ TagField
-                 { fieldName  = kindFieldName
-                 , fieldValue = Text.intercalate " -> " (render `map` hsTyVars)
-                             <> case hsTyVars of
-                                  []      ->           either render render hsKind
-                                  (_ : _) -> " -> " <> either render render hsKind
+            familyKindField hsTyVars hsKind
 
-                 }
-              ]
           GtkTypeFamilyInstance decl ->
             TagFields
               [ TagField
@@ -725,8 +718,8 @@ ghcTagToTag sing  dynFlags GhcTag { gtSrcSpan, gtTag, gtKind, gtIsExported, gtFF
                   }
               ]
 
-          GtkDataTypeFamily (Just hsKind) ->
-            mkField kindFieldName hsKind
+          GtkDataTypeFamily (Just (hsTyVars, hsKind)) ->
+            familyKindField hsTyVars hsKind
 
           GtkDataTypeFamilyInstance (Just hsKind) ->
             mkField kindFieldName hsKind
@@ -776,6 +769,30 @@ ghcTagToTag sing  dynFlags GhcTag { gtSrcSpan, gtTag, gtKind, gtIsExported, gtFF
             { fieldName
             , fieldValue = render p
             }]
+
+    -- kind of a type or data family: its arguments and result; consecutive
+    -- invisible binders share a @forall@
+    familyKindField :: (Out.Outputable kind, Out.Outputable bndr)
+                    => [FamilyBinder] -> Either kind bndr -> TagFields CTAG
+    familyKindField binders result =
+        TagFields
+          [ TagField
+              { fieldName  = kindFieldName
+              , fieldValue = go binders
+              }]
+      where
+        go, goForall :: [FamilyBinder] -> Text
+
+        go [] = either render render result
+        go (VisibleBinder bndr : bndrs) =
+          render bndr <> " -> " <> go bndrs
+        go (InvisibleBinder bndr : bndrs) =
+          "forall " <> render bndr <> goForall bndrs
+
+        goForall (InvisibleBinder bndr : bndrs) =
+          " " <> render bndr <> goForall bndrs
+        goForall bndrs =
+          ". " <> go bndrs
 
     render :: Out.Outputable p => p -> Text
     render hsType =

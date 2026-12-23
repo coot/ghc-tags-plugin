@@ -1,5 +1,11 @@
 # Revision history for ghctags
 
+## next version
+
+- Restore the `Kind` field of type and data families, which was missing with GHC
+  9.8 or newer, and fix its format for data families. Invisible binders
+  are quantified, e.g. `forall k. (a :: k) -> Type`.
+
 ## 1.1.0.0 -- 2026-12-20
 
 - Keep lock and temporary files in a `.ghc-tags-plugin` directory next to the

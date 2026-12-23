@@ -1,5 +1,13 @@
 # Revision history for ghc-tags-core
 
+## next version
+
+- Fix the `Kind` field of type and data families, which was missing with GHC 9.8
+  or newer, and malformed for data families, e.g. `([a], Left Type)`.
+  Invisible binders are quantified, e.g. `forall k. (a :: k) -> Type`.
+- **Breaking**: `GtkTypeFamily` and `GtkDataTypeFamily` carry `FamilyBinder`s,
+  which distinguish visible and invisible binders.
+
 ## 1.1.0.0 -- 2026-12-20
 
 - **Breaking**: add the `GtkRule` and `TkRule` kinds, and tag rewrite rules by

@@ -15,6 +15,7 @@ module GhcTags.Ghc
   ( GhcTag (..)
   , GhcTags
   , GhcTagKind (..)
+  , FamilyBinder (..)
   , Filter (..)
   , PatternMatches (..)
   , getGhcTags
@@ -77,6 +78,11 @@ import           GHC.Hs.Type
 #endif
                               , FieldOcc (..)
                               , HsConDetails (..)
+#if MIN_VERSION_GHC(9,8)
+                              , HsBndrVis (..)
+                              , hsTyVarBndrFlag
+                              , setHsTyVarBndrFlag
+#endif
                               , HsKind
                               , HsTyVarBndr (..)
                               , HsType (..)
@@ -177,6 +183,14 @@ type GhcPsHsTyVarBndr = HsTyVarBndr () GhcPs
 #endif
 
 
+-- | Type variable binder of a type or data family.
+--
+data FamilyBinder
+    = VisibleBinder   GhcPsHsTyVarBndr
+    -- | e.g. @\@k@, supported by GHC 9.8 or newer
+    | InvisibleBinder GhcPsHsTyVarBndr
+
+
 -- | Kind of the term.
 --
 data GhcTagKind
@@ -199,10 +213,10 @@ data GhcTagKind
     | GtkTypeClassMember               (HsType GhcPs)
     | GtkTypeClassInstance             (HsType GhcPs)
     | GtkTypeClassInstanceMember       (HsType GhcPs)
-    | GtkTypeFamily             (Maybe ([GhcPsHsTyVarBndr], Either (HsKind GhcPs) GhcPsHsTyVarBndr))
+    | GtkTypeFamily             (Maybe ([FamilyBinder], Either (HsKind GhcPs) GhcPsHsTyVarBndr))
     -- ghc-8.6.5 does not provide 'TyFamInstDecl' for associated type families
     | GtkTypeFamilyInstance     (Maybe (TyFamInstDecl GhcPs))
-    | GtkDataTypeFamily         (Maybe ([GhcPsHsTyVarBndr], Either (HsKind GhcPs) GhcPsHsTyVarBndr))
+    | GtkDataTypeFamily         (Maybe ([FamilyBinder], Either (HsKind GhcPs) GhcPsHsTyVarBndr))
     | GtkDataTypeFamilyInstance (Maybe (HsKind GhcPs))
     | GtkForeignImport
     | GtkForeignExport
@@ -957,17 +971,15 @@ hsDeclsToGhcTags filterBindings patternMatches mies decls =
         Just clsName -> Just $ mkGhcTagForMember decLoc (unSpanAnn fdLName) clsName tk
       where
 
-        mb_fdvars :: Maybe [GhcPsHsTyVarBndr]
+        mb_fdvars :: Maybe [FamilyBinder]
         mb_fdvars = case fdTyVars of
-#if MIN_VERSION_GHC(9,8)
-          HsQTvs {} -> Nothing
-#else
-          HsQTvs { hsq_explicit } -> Just $ unLoc `map` hsq_explicit
-#endif
+          HsQTvs { hsq_explicit } ->
+            Just $ (familyBinder . unLoc) `map` hsq_explicit
+
         mb_resultsig :: Maybe (Either (HsKind GhcPs) GhcPsHsTyVarBndr)
         mb_resultsig = famResultKindSignature familyResultSig
 
-        mb_typesig :: Maybe ([GhcPsHsTyVarBndr], Either (HsKind GhcPs) GhcPsHsTyVarBndr)
+        mb_typesig :: Maybe ([FamilyBinder], Either (HsKind GhcPs) GhcPsHsTyVarBndr)
         mb_typesig = (,) <$> mb_fdvars <*> mb_resultsig
 
         tk = case fdInfo of
@@ -1392,6 +1404,19 @@ hsSigTypeToHsType = unLoc . sig_body
 --
 --
 --
+
+#if MIN_VERSION_GHC(9,8)
+familyBinder :: HsTyVarBndr (HsBndrVis GhcPs) GhcPs -> FamilyBinder
+familyBinder bndr = case hsTyVarBndrFlag bndr of
+    HsBndrInvisible {} -> InvisibleBinder bndr'
+    _                  -> VisibleBinder bndr'
+  where
+    bndr' = setHsTyVarBndrFlag () bndr
+#else
+familyBinder :: GhcPsHsTyVarBndr -> FamilyBinder
+familyBinder = VisibleBinder
+#endif
+
 
 famResultKindSignature :: FamilyResultSig GhcPs
                        -> Maybe (Either (HsKind GhcPs) GhcPsHsTyVarBndr)
