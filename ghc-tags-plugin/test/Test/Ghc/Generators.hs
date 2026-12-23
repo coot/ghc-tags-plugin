@@ -2,7 +2,29 @@
 {-# LANGUAGE DeriveGeneric  #-}
 {-# LANGUAGE NamedFieldPuns #-}
 
-module Test.Ghc.Generators (ArbHsDecl (..), ArbClassModule (..), ArbFamilyModule (..), FamilyHeadSource (..), BinderSource (..), ResultSource (..), ArbFamilyKindModule (..), familyKindModuleAst, ArbInstanceModule (..), InstanceHeadSource (..), HeadSource (..), instanceModuleAst, ArbPatternModule (..), ArbMatchModule (..), ArbRuleModule (..), RuleString (..), ArbReexportModule (..), ArbForeignModule (..), ForeignSource (..), foreignModuleAst) where
+module Test.Ghc.Generators
+  ( ArbHsDecl (..)
+  , ArbClassModule (..)
+  , ArbFamilyModule (..)
+  , FamilyHeadSource (..)
+  , BinderSource (..)
+  , ResultSource (..)
+  , ArbFamilyKindModule (..)
+  , familyKindModuleAst
+  , ArbInstanceModule (..)
+  , InstanceHeadSource (..)
+  , InstanceForm (..)
+  , HeadSource (..)
+  , instanceModuleAst
+  , ArbPatternModule (..)
+  , ArbMatchModule (..)
+  , ArbRuleModule (..)
+  , RuleString (..)
+  , ArbReexportModule (..)
+  , ArbForeignModule (..)
+  , ForeignSource (..)
+  , foreignModuleAst
+  ) where
 
 import Data.Char (isUpper, isAlphaNum, isSpace)
 import Data.Foldable (toList)
@@ -12,10 +34,7 @@ import GHC.Data.FastString (mkFastString)
 import GHC.Data.StringBuffer (stringToStringBuffer)
 import GHC.Generics (Generic)
 import GHC.Hs
-import GHC.LanguageExtensions.Type (Extension (TypeFamilies, TypeFamilyDependencies, ExplicitNamespaces, BangPatterns, ViewPatterns, NamedFieldPuns, ScopedTypeVariables, NPlusKPatterns, UnboxedTuples, UnboxedSums, LambdaCase, PatternSynonyms, Arrows, TypeApplications, TupleSections, MultiWayIf, TemplateHaskell, TemplateHaskellQuotes, StaticPointers, OverloadedRecordDot, ParallelListComp, TransformListComp, RecursiveDo, ImplicitParams, ForeignFunctionInterface, CApiFFI, GHCForeignImportPrim))
-#if MIN_VERSION_GLASGOW_HASKELL(9,12,0,0)
-import GHC.LanguageExtensions.Type (Extension (OrPatterns))
-#endif
+import GHC.LanguageExtensions.Type (Extension (..))
 import qualified GHC.Parser as Parser
 import GHC.Parser.Lexer (ParseResult (..), initParserState, mkParserOpts, unP)
 import GHC.Types.Name.Occurrence (mkDataOcc, mkOccName, mkTcOcc, occNameSpace, occNameString)
@@ -375,11 +394,37 @@ familyKindModuleSource families = unlines $
 
 -- | A class instance; the name of its class is given by its position.
 data InstanceHeadSource = InstanceHeadSource
-  { instanceForall  :: Bool
-  , instanceContext :: Bool
-  , instanceHead    :: HeadSource
+  { instanceForm     :: InstanceForm
+  , instanceForall   :: Bool
+  , instanceContext  :: Bool
+  , instanceHead     :: HeadSource
   }
   deriving (Eq, Show)
+
+data InstanceForm
+    = HandWritten
+    -- | @deriving instance@ with a strategy, possibly empty
+    | DerivingDeclaration String
+    -- | @deriving@ clause of a data type: the keyword of its declaration and a
+    -- strategy, possibly empty
+    | DerivingClause String String
+  deriving (Eq, Show)
+
+instance Arbitrary InstanceForm where
+    arbitrary = oneof
+        [ pure HandWritten
+        , DerivingDeclaration <$> strategy
+        , DerivingClause <$> elements ["data", "newtype", "data instance"] <*> strategy
+        ]
+      where
+        strategy = elements ["", "stock", "newtype", "anyclass", "via"]
+    shrink form = case form of
+        HandWritten                    -> []
+        DerivingDeclaration ""          -> [HandWritten]
+        DerivingDeclaration _           -> [HandWritten, DerivingDeclaration ""]
+        DerivingClause "data" ""       -> [HandWritten]
+        DerivingClause "data" _        -> [HandWritten, DerivingClause "data" ""]
+        DerivingClause _ strategy      -> [HandWritten, DerivingClause "data" strategy]
 
 -- | An instance head, built around the name of a class.
 data HeadSource
@@ -394,11 +439,12 @@ data HeadSource
   deriving (Eq, Show)
 
 instance Arbitrary InstanceHeadSource where
-    arbitrary = InstanceHeadSource <$> arbitrary <*> arbitrary <*> arbitrary
-    shrink (InstanceHeadSource quantified context hd) =
-         [InstanceHeadSource False context hd | quantified]
-      ++ [InstanceHeadSource quantified False hd | context]
-      ++ [InstanceHeadSource quantified context hd' | hd' <- shrink hd]
+    arbitrary = InstanceHeadSource <$> arbitrary <*> arbitrary <*> arbitrary <*> arbitrary
+    shrink (InstanceHeadSource form quantified context hd) =
+         [InstanceHeadSource form' quantified context hd | form' <- shrink form]
+      ++ [InstanceHeadSource form False context hd | quantified]
+      ++ [InstanceHeadSource form quantified False hd | context]
+      ++ [InstanceHeadSource form quantified context hd' | hd' <- shrink hd]
 
 instance Arbitrary HeadSource where
     arbitrary = sized (go . min 5)
@@ -429,18 +475,33 @@ instance Arbitrary ArbInstanceModule where
 
 instanceModuleAst :: ArbInstanceModule -> Located (HsModule GhcPs)
 instanceModuleAst (ArbInstanceModule instances) =
-    parseModuleWith [TypeApplications] (instanceModuleSource instances)
+    parseModuleWith [TypeApplications, StandaloneDeriving, DerivingStrategies, DerivingVia]
+      (instanceModuleSource instances)
 
 -- | Each instance is on its own line, the first one on the second line.
 instanceModuleSource :: [InstanceHeadSource] -> String
 instanceModuleSource instances = unlines $
     "module Example () where" : zipWith declaration [0 :: Int ..] instances
   where
-    declaration i InstanceHeadSource {instanceForall, instanceContext, instanceHead} =
-      unwords $ ["instance"]
-             ++ ["forall a." | instanceForall]
-             ++ ["Show a =>" | instanceContext]
-             ++ [headSource ("Class" ++ show i) instanceHead]
+    declaration i InstanceHeadSource {instanceForm, instanceForall, instanceContext, instanceHead} =
+        case instanceForm of
+          HandWritten                -> "instance " ++ sigType
+          DerivingDeclaration "via"    -> "deriving via (Maybe a) instance " ++ sigType
+          DerivingDeclaration strategy -> unwords ["deriving", strategy, "instance", sigType]
+          DerivingClause keyword strategy ->
+            unwords $ [keyword, "Type" ++ show i, "= Con" ++ show i, "Int deriving"]
+                   ++ [strategy | strategy /= "via"]
+                   ++ [clause]
+                   ++ ["via (Maybe a)" | strategy == "via"]
+      where
+        sigType = unwords $
+             ["forall a." | instanceForall]
+          ++ ["Show a =>" | instanceContext]
+          ++ [headSource name instanceHead]
+        name = "Class" ++ show i
+        -- only a class name can be used without parentheses
+        clause | sigType == name = name
+               | otherwise       = "(Other, " ++ sigType ++ ")"
 
     headSource name hd = case hd of
       PrefixHead            -> name

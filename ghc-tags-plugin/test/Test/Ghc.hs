@@ -32,7 +32,7 @@ tests = testGroup "Ghc"
     , testProperty "method visibility follows class exports, instances and lexical scope" methodExportsProp
     , testProperty "family tags follow declarations and exports; instances are exported" familyExportsProp
     , testProperty "family tags carry kinds of arguments and results" familyKindsProp
-    , testProperty "instances are tagged by the names of their classes" instanceHeadsProp
+    , testProperty "instances are tagged by the names of their classes, derived ones if enabled" instanceHeadsProp
     , testProperty "pattern-bound tags preserve locations, scope and filtering" patternBindingsProp
     , testProperty "pattern-match tags name matched constructors once per line" patternMatchesProp
     , testProperty "pattern-match tags leave declaration tags unchanged" patternMatchDeclarationsProp
@@ -47,10 +47,16 @@ instance Arbitrary Filter where
   shrink RemoveTerms = []
   
 
+instance Arbitrary DerivedInstances where
+  arbitrary = elements [ExcludeDerivedInstances, IncludeDerivedInstances]
+  shrink IncludeDerivedInstances = [ExcludeDerivedInstances]
+  shrink ExcludeDerivedInstances = []
+
+
 patternSignatureProp :: Filter -> [ArbHsDecl] -> Property
 patternSignatureProp filterBindings input =
     let declarations = map getArbHsDecl input
-        tags = hsDeclsToGhcTags filterBindings ExcludePatternMatches Nothing declarations
+        tags = hsDeclsToGhcTags filterBindings ExcludePatternMatches IncludeDerivedInstances Nothing declarations
         actual =
           [ (BSC.unpack gtTag, kind, signatureType)
           | GhcTag {gtTag, gtKind} <- tags
@@ -132,7 +138,7 @@ methodExportsProp (ArbClassModule ast@(L _ HsModule {hsmodDecls, hsmodExports}))
                          GtkModule -> False
                          GtkTypeClass -> False
                          GtkTypeClassInstance {} -> False
-                         _ -> True) (getGhcTags RetainAll ExcludePatternMatches ast)
+                         _ -> True) (getGhcTags RetainAll ExcludePatternMatches IncludeDerivedInstances ast)
         expected = [gtSrcSpan tag `elem` publicLocations | tag <- tags]
         shadowsExport = any (\tag -> BSC.unpack (gtTag tag) `elem` publicNames
                                  && gtSrcSpan tag `notElem` directLocations) tags
@@ -207,7 +213,7 @@ familyExportsProp (ArbFamilyModule ast@(L _ HsModule {hsmodDecls, hsmodExports})
                          GtkModule -> False
                          GtkTypeClass -> False
                          GtkTypeClassInstance {} -> False
-                         _ -> True) (getGhcTags RetainAll ExcludePatternMatches ast)
+                         _ -> True) (getGhcTags RetainAll ExcludePatternMatches IncludeDerivedInstances ast)
         actual = sort [(BSC.unpack gtTag, show gtSrcSpan, gtIsExported) | GhcTag {gtTag, gtSrcSpan, gtIsExported} <- tags]
         hasDefault = or [not (null tcdATDefs) | L _ (TyClD _ ClassDecl {tcdATDefs}) <- hsmodDecls]
         hiddenChildren = or [parent `elem` publicNames && any (`notElem` publicNames) children
@@ -259,7 +265,7 @@ familyKindsProp ast@(ArbFamilyKindModule families) =
             )
           | Just Tag {tagName, tagKind, tagFields = TagFields fields}
               <- map (ghcTagToTag SingCTag dynFlags)
-                     (getGhcTags RetainAll ExcludePatternMatches (familyKindModuleAst ast))
+                     (getGhcTags RetainAll ExcludePatternMatches IncludeDerivedInstances (familyKindModuleAst ast))
           , tagKind `elem` [TkTypeFamily, TkDataTypeFamily]
           ]
         with p = or [ p source | source <- families, familyResult source /= NoResult ]
@@ -276,22 +282,36 @@ familyKindsProp ast@(ArbFamilyKindModule families) =
     dynFlags = error "ghcTagToTag does not use DynFlags with GHC 9.2 or newer"
 
 
-instanceHeadsProp :: ArbInstanceModule -> Property
-instanceHeadsProp ast@(ArbInstanceModule instances) =
-    let expected = [("Class" ++ show i, Just (i + 2)) | (i, _) <- zip [0 :: Int ..] instances]
+instanceHeadsProp :: DerivedInstances -> ArbInstanceModule -> Property
+instanceHeadsProp derivedInstances ast@(ArbInstanceModule instances) =
+    let expected = concat
+          [ [(name, Just (i + 2)) | included || instanceForm == HandWritten, name <- names]
+          | (i, source@InstanceHeadSource {instanceForm}) <- zip [0 :: Int ..] instances
+          , let names = ("Class" ++ show i) : ["Other" | hasOther source]
+          ]
         actual =
           [ (BSC.unpack gtTag, line gtSrcSpan)
           | GhcTag {gtTag, gtSrcSpan, gtKind = GtkTypeClassInstance _}
-              <- getGhcTags RetainAll ExcludePatternMatches (instanceModuleAst ast)
+              <- getGhcTags RetainAll ExcludePatternMatches derivedInstances (instanceModuleAst ast)
           ]
+        included = derivedInstances == IncludeDerivedInstances
+        forms = map instanceForm instances
         heads = concatMap (subheads . instanceHead) instances
     in checkCoverage
+       $ cover 20 (HandWritten `elem` forms && not included) "instances written by hand, derived ones excluded"
+       $ cover 20 (included && or [True | DerivingDeclaration _ <- forms]) "included standalone deriving"
+       $ cover 20 (included && or [True | DerivingClause _ _ <- forms]) "included deriving clauses"
        $ cover 20 (or [True | InfixHead <- heads]) "infix heads"
        $ cover 20 (or [True | KindAppliedHead _ <- heads]) "kind applications"
        $ cover 20 (or [True | ParenthesisedHead _ <- heads]) "parentheses"
        $ cover 20 (or [True | KindSignatureHead _ <- heads]) "kind signatures"
        $ sort actual === sort expected
   where
+    -- clauses with parentheses list another class
+    hasOther InstanceHeadSource {instanceForm = DerivingClause _ _, instanceForall, instanceContext, instanceHead} =
+      instanceForall || instanceContext || instanceHead /= PrefixHead
+    hasOther _ = False
+
     line (RealSrcSpan loc _) = Just (srcSpanStartLine loc)
     line UnhelpfulSpan {}    = Nothing
 
@@ -336,7 +356,7 @@ patternBindingsProp filtering (ArbPatternModule source ast) =
           ]
         actual = sort
           [ (BSC.unpack gtTag, kind, location, gtIsExported)
-          | GhcTag {gtTag, gtKind, gtSrcSpan, gtIsExported} <- getGhcTags filtering ExcludePatternMatches ast
+          | GhcTag {gtTag, gtKind, gtSrcSpan, gtIsExported} <- getGhcTags filtering ExcludePatternMatches IncludeDerivedInstances ast
           , let kind = case gtKind of
                   GtkTerm -> "term"
                   GtkTypeSignature {} -> "signature"
@@ -380,7 +400,7 @@ patternMatchesProp ArbMatchModule {matchModuleSource, matchModuleAst} =
         actual = sort
           [ (BSC.unpack gtTag, lineNumber, kind)
           | GhcTag {gtTag, gtKind = GtkPatternMatch, gtSrcSpan, gtIsExported, gtIsLocal}
-              <- getGhcTags RetainAll IncludePatternMatches matchModuleAst
+              <- getGhcTags RetainAll IncludePatternMatches IncludeDerivedInstances matchModuleAst
           , let kind = if gtIsExported && not gtIsLocal then "match" else "local match"
                 lineNumber = case gtSrcSpan of
                   RealSrcSpan span_ _ -> srcSpanStartLine span_
@@ -402,7 +422,7 @@ patternMatchDeclarationsProp filtering ArbMatchModule {matchModuleAst} =
     let declarations patternMatches =
           [ (BSC.unpack gtTag, gtSrcSpan, kindName gtKind, gtIsExported, gtIsLocal, gtFFI)
           | GhcTag {gtTag, gtSrcSpan, gtKind, gtIsExported, gtIsLocal, gtFFI}
-              <- getGhcTags filtering patternMatches matchModuleAst
+              <- getGhcTags filtering patternMatches IncludeDerivedInstances matchModuleAst
           , case gtKind of GtkPatternMatch -> False; _ -> True
           ]
         excluded = declarations ExcludePatternMatches
@@ -432,7 +452,7 @@ rulesProp ArbRuleModule {ruleModuleNames, ruleModuleSource, ruleModuleAst} =
         actual = sort
           [ (Text.unpack (Text.decodeUtf8 gtTag), location, gtIsExported, gtIsLocal)
           | GhcTag {gtTag, gtKind = GtkRule, gtSrcSpan, gtIsExported, gtIsLocal}
-              <- getGhcTags RemoveTerms ExcludePatternMatches ruleModuleAst
+              <- getGhcTags RemoveTerms ExcludePatternMatches IncludeDerivedInstances ruleModuleAst
           , let location = case gtSrcSpan of
                   RealSrcSpan span_ _ -> (srcSpanStartLine span_, srcSpanStartCol span_)
                   UnhelpfulSpan {} -> (-1, -1)
@@ -449,7 +469,7 @@ reexportsProp ArbReexportModule {reexportsItself, reexportModuleAst, equivalentM
     let exports ast =
           [ (BSC.unpack gtTag, kindName gtKind, gtIsExported, gtIsLocal)
           | GhcTag {gtTag, gtKind, gtIsExported, gtIsLocal}
-              <- getGhcTags RetainAll ExcludePatternMatches ast
+              <- getGhcTags RetainAll ExcludePatternMatches IncludeDerivedInstances ast
           ]
         expected = exports equivalentModuleAst
     in checkCoverage
@@ -474,7 +494,7 @@ foreignImportsProp ast@(ArbForeignModule imports) =
         actual = sort
           [ (BSC.unpack gtTag, gtFFI, gtHeader)
           | GhcTag {gtTag, gtKind = GtkForeignImport, gtFFI, gtHeader}
-              <- getGhcTags RetainAll ExcludePatternMatches (foreignModuleAst ast)
+              <- getGhcTags RetainAll ExcludePatternMatches IncludeDerivedInstances (foreignModuleAst ast)
           ]
     in checkCoverage
        $ cover 20 (or [True | ForeignFunction _ (Just _) _ <- imports]) "functions with headers"
