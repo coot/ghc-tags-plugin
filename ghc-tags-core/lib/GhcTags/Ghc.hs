@@ -1008,6 +1008,13 @@ hsDeclsToGhcTags filterBindings patternMatches mies decls =
         HsTyVar _ _ a         -> Just $ unSpanAnn a
 
         HsAppTy _ a _         -> hsTypeTagName (unLoc a)
+        -- e.g. @C \@Type@
+#if MIN_VERSION_GHC(9,8) && !MIN_VERSION_GHC(9,10)
+        HsAppKindTy _ a _ _   -> hsTypeTagName (unLoc a)
+#else
+        HsAppKindTy _ a _     -> hsTypeTagName (unLoc a)
+#endif
+        HsParTy _ a           -> hsTypeTagName (unLoc a)
         HsOpTy _ _ _ a _      -> Just $ unSpanAnn a
         HsKindSig _ a _       -> hsTypeTagName (unLoc a)
 

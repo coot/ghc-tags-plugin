@@ -5,6 +5,8 @@
 - Restore the `Kind` field of type and data families, which was missing with GHC
   9.8 or newer, and fix its format for data families. Invisible binders
   are quantified, e.g. `forall k. (a :: k) -> Type`.
+- Tag class instances whose heads contain kind applications or parentheses, e.g.
+  `instance C @Type Int` or `instance (C Int)`.
 
 ## 1.1.0.0 -- 2026-12-20
 
