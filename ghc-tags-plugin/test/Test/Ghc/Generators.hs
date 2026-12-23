@@ -2,7 +2,7 @@
 {-# LANGUAGE DeriveGeneric  #-}
 {-# LANGUAGE NamedFieldPuns #-}
 
-module Test.Ghc.Generators (ArbHsDecl (..), ArbClassModule (..), ArbFamilyModule (..), ArbPatternModule (..), ArbMatchModule (..), ArbRuleModule (..), RuleString (..), ArbReexportModule (..), ArbForeignModule (..), ForeignSource (..), foreignModuleAst) where
+module Test.Ghc.Generators (ArbHsDecl (..), ArbClassModule (..), ArbFamilyModule (..), FamilyHeadSource (..), BinderSource (..), ResultSource (..), ArbFamilyKindModule (..), familyKindModuleAst, ArbPatternModule (..), ArbMatchModule (..), ArbRuleModule (..), RuleString (..), ArbReexportModule (..), ArbForeignModule (..), ForeignSource (..), foreignModuleAst) where
 
 import Data.Char (isUpper, isAlphaNum, isSpace)
 import Data.Foldable (toList)
@@ -12,7 +12,7 @@ import GHC.Data.FastString (mkFastString)
 import GHC.Data.StringBuffer (stringToStringBuffer)
 import GHC.Generics (Generic)
 import GHC.Hs
-import GHC.LanguageExtensions.Type (Extension (TypeFamilies, ExplicitNamespaces, BangPatterns, ViewPatterns, NamedFieldPuns, ScopedTypeVariables, NPlusKPatterns, UnboxedTuples, UnboxedSums, LambdaCase, PatternSynonyms, Arrows, TypeApplications, TupleSections, MultiWayIf, TemplateHaskell, TemplateHaskellQuotes, StaticPointers, OverloadedRecordDot, ParallelListComp, TransformListComp, RecursiveDo, ImplicitParams, ForeignFunctionInterface, CApiFFI, GHCForeignImportPrim))
+import GHC.LanguageExtensions.Type (Extension (TypeFamilies, TypeFamilyDependencies, ExplicitNamespaces, BangPatterns, ViewPatterns, NamedFieldPuns, ScopedTypeVariables, NPlusKPatterns, UnboxedTuples, UnboxedSums, LambdaCase, PatternSynonyms, Arrows, TypeApplications, TupleSections, MultiWayIf, TemplateHaskell, TemplateHaskellQuotes, StaticPointers, OverloadedRecordDot, ParallelListComp, TransformListComp, RecursiveDo, ImplicitParams, ForeignFunctionInterface, CApiFFI, GHCForeignImportPrim))
 #if MIN_VERSION_GLASGOW_HASKELL(9,12,0,0)
 import GHC.LanguageExtensions.Type (Extension (OrPatterns))
 #endif
@@ -260,6 +260,117 @@ instance Arbitrary ArbFamilyModule where
           Just exports ->
             [Just (fmap (const entries) exports) | entries <- shrinkList (const []) (unLoc exports)]
       ]
+
+
+-- | A type or data family; its name is given by its position.
+data FamilyHeadSource = FamilyHeadSource
+  { familyIsData       :: Bool
+  , familyIsAssociated :: Bool
+  , familyBinders      :: [BinderSource]
+  , familyResult       :: ResultSource
+  }
+  deriving (Eq, Show)
+
+-- | A type variable binder; its name is given by its position.
+data BinderSource
+    = PlainBinder
+    | KindedBinder String
+    -- | @\@k@ or @\@(k :: kind)@, only supported by GHC 9.8 or newer
+    | InvisibleSource (Maybe String)
+  deriving (Eq, Show)
+
+data ResultSource
+    = NoResult
+    | KindResult String
+    -- | a named result with an injectivity annotation, only for type families
+    | InjectiveResult
+  deriving (Eq, Show)
+
+instance Arbitrary FamilyHeadSource where
+    arbitrary = fmap fixFamilyHeadSource $
+      FamilyHeadSource <$> arbitrary <*> arbitrary <*> resize 4 arbitrary <*> arbitrary
+    shrink source@(FamilyHeadSource isData isAssociated binders result) =
+      filter (/= source) $ map fixFamilyHeadSource $
+           [FamilyHeadSource False isAssociated binders result | isData]
+        ++ [FamilyHeadSource isData False binders result | isAssociated]
+        ++ [FamilyHeadSource isData isAssociated binders' result | binders' <- shrink binders]
+        ++ [FamilyHeadSource isData isAssociated binders result' | result' <- shrink result]
+
+instance Arbitrary BinderSource where
+    arbitrary = frequency
+      [ (2, pure PlainBinder)
+      , (2, KindedBinder <$> elements familyKinds)
+      , (2, InvisibleSource <$> elements (Nothing : map Just familyKinds))
+      ]
+    shrink PlainBinder                = []
+    shrink (KindedBinder _)           = [PlainBinder]
+    shrink (InvisibleSource Nothing)  = [PlainBinder]
+    shrink (InvisibleSource (Just _)) = [PlainBinder, InvisibleSource Nothing]
+
+instance Arbitrary ResultSource where
+    arbitrary = frequency
+      [ (1, pure NoResult)
+      , (4, KindResult <$> elements familyKinds)
+      , (1, pure InjectiveResult)
+      ]
+    shrink NoResult = []
+    shrink _        = [NoResult]
+
+familyKinds :: [String]
+familyKinds = ["Type", "Type -> Type", "(Type -> Type) -> Type"]
+
+-- | Injective families need an argument and cannot be data families.
+-- Invisible binders are not supported by older compilers.
+fixFamilyHeadSource :: FamilyHeadSource -> FamilyHeadSource
+fixFamilyHeadSource source@FamilyHeadSource {familyIsData, familyBinders, familyResult} =
+    source { familyBinders = binders
+           , familyResult  = case familyResult of
+               InjectiveResult | familyIsData || PlainBinder `notElem` take 1 binders -> NoResult
+               result -> result
+           }
+  where
+#if MIN_VERSION_GLASGOW_HASKELL(9,8,0,0)
+    binders = familyBinders
+#else
+    binders = [binder | binder <- familyBinders, not (isInvisible binder)]
+    isInvisible InvisibleSource {} = True
+    isInvisible _                  = False
+#endif
+
+
+newtype ArbFamilyKindModule = ArbFamilyKindModule [FamilyHeadSource]
+
+instance Show ArbFamilyKindModule where
+    show (ArbFamilyKindModule families) = familyKindModuleSource families
+
+instance Arbitrary ArbFamilyKindModule where
+    arbitrary = ArbFamilyKindModule <$> resize 8 arbitrary
+    shrink (ArbFamilyKindModule families) = ArbFamilyKindModule <$> shrink families
+
+familyKindModuleAst :: ArbFamilyKindModule -> Located (HsModule GhcPs)
+familyKindModuleAst (ArbFamilyKindModule families) =
+    parseModuleWith [TypeFamilyDependencies] (familyKindModuleSource families)
+
+familyKindModuleSource :: [FamilyHeadSource] -> String
+familyKindModuleSource families = unlines $
+       ["module Example where"]
+    ++ [declaration " family" i source | (i, source) <- sources, not (familyIsAssociated source)]
+    ++ ["class Class a0 where"]
+    ++ ["  " ++ declaration "" i source | (i, source) <- sources, familyIsAssociated source]
+  where
+    sources = zip [0 :: Int ..] families
+
+    declaration keyword i FamilyHeadSource {familyIsData, familyBinders, familyResult} =
+      unwords $ [(if familyIsData then "data" else "type") ++ keyword, "Family" ++ show i]
+             ++ zipWith binder [0 :: Int ..] familyBinders
+             ++ case familyResult of
+                  NoResult        -> []
+                  KindResult kind -> ["::", kind]
+                  InjectiveResult -> ["= r | r -> a0"]
+
+    binder i PlainBinder            = "a" ++ show i
+    binder i (KindedBinder kind)    = "(a" ++ show i ++ " :: " ++ kind ++ ")"
+    binder i (InvisibleSource kind) = "@" ++ binder i (maybe PlainBinder KindedBinder kind)
 
 
 -- Keep the source alongside the native AST so the property can model binder

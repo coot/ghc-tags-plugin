@@ -1,4 +1,5 @@
 {-# LANGUAGE CPP            #-}
+{-# LANGUAGE GADTs          #-}
 {-# LANGUAGE NamedFieldPuns  #-}
 
 {-# OPTIONS_GHC -Wno-orphans #-}
@@ -9,7 +10,7 @@ import qualified Data.ByteString.Char8 as BSC
 import Data.Char (isAlphaNum, isControl, isSpace)
 import Data.Foldable (toList)
 import Data.List (sort, groupBy, isPrefixOf, isInfixOf, nub)
-import Data.Maybe (fromMaybe)
+import Data.Maybe (fromMaybe, listToMaybe)
 import qualified Data.Text as Text
 import qualified Data.Text.Encoding as Text
 import GHC.Hs
@@ -21,6 +22,7 @@ import Test.Tasty (TestTree, testGroup)
 import Test.Tasty.QuickCheck
 
 import GhcTags.Ghc
+import GhcTags.Tag
 import Test.Ghc.Generators
 
 
@@ -29,6 +31,7 @@ tests = testGroup "Ghc"
     [ testProperty "pattern signature filtering follows the option within each binding group" patternSignatureProp
     , testProperty "method visibility follows class exports, instances and lexical scope" methodExportsProp
     , testProperty "family tags follow declarations and exports; instances are exported" familyExportsProp
+    , testProperty "family tags carry kinds of arguments and results" familyKindsProp
     , testProperty "pattern-bound tags preserve locations, scope and filtering" patternBindingsProp
     , testProperty "pattern-match tags name matched constructors once per line" patternMatchesProp
     , testProperty "pattern-match tags leave declaration tags unchanged" patternMatchDeclarationsProp
@@ -227,6 +230,49 @@ familyExportsProp (ArbFamilyModule ast@(L _ HsModule {hsmodDecls, hsmodExports})
 #endif
         _ -> []
     constructorNames _ = []
+
+
+familyKindsProp :: ArbFamilyKindModule -> Property
+familyKindsProp ast@(ArbFamilyKindModule families) =
+    let expected = sort $ zipWith (\i FamilyHeadSource {familyBinders, familyResult} ->
+          ( "Family" ++ show (i :: Int)
+          , (\result -> kindSource False (zip [0 ..] familyBinders) ++ result)
+            <$> case familyResult of
+                  NoResult        -> Nothing
+                  KindResult kind -> Just kind
+                  InjectiveResult -> Just "r"
+          )) [0 ..] families
+        -- the kind up to the result; the flag tells if a @forall@ is open
+        kindSource :: Bool -> [(Int, BinderSource)] -> String
+        kindSource isOpen sources = case sources of
+          (i, InvisibleSource kind) : rest ->
+            (if isOpen then " " else "forall ") ++ variable i kind ++ kindSource True rest
+          _ | isOpen                    -> ". " ++ kindSource False sources
+          (i, PlainBinder) : rest       -> variable i Nothing ++ " -> " ++ kindSource False rest
+          (i, KindedBinder kind) : rest -> variable i (Just kind) ++ " -> " ++ kindSource False rest
+          []                            -> ""
+        variable i = maybe ("a" ++ show i) (\kind -> "(a" ++ show i ++ " :: " ++ kind ++ ")")
+        actual = sort
+          [ ( Text.unpack (getTagName tagName)
+            , listToMaybe [Text.unpack fieldValue | TagField {fieldName, fieldValue} <- fields, fieldName == Text.pack "Kind"]
+            )
+          | Just Tag {tagName, tagKind, tagFields = TagFields fields}
+              <- map (ghcTagToTag SingCTag dynFlags)
+                     (getGhcTags RetainAll ExcludePatternMatches (familyKindModuleAst ast))
+          , tagKind `elem` [TkTypeFamily, TkDataTypeFamily]
+          ]
+        with p = or [ p source | source <- families, familyResult source /= NoResult ]
+    in checkCoverage
+       $ cover 20 (with familyIsData) "data families with kinds"
+       $ cover 20 (with (not . familyIsData)) "type families with kinds"
+       $ cover 20 (with familyIsAssociated) "associated families with kinds"
+       $ cover 20 (with (null . familyBinders)) "families without arguments"
+#if MIN_VERSION_GLASGOW_HASKELL(9,8,0,0)
+       $ cover 20 (with (\source -> or [True | InvisibleSource _ <- familyBinders source])) "invisible binders"
+#endif
+       $ actual === expected
+  where
+    dynFlags = error "ghcTagToTag does not use DynFlags with GHC 9.2 or newer"
 
 
 patternBindingsProp :: Filter -> ArbPatternModule -> Property
