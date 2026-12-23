@@ -34,6 +34,15 @@ jobs:
         # Pin to macos-15 (Sequoia, Xcode 16) until haskell-actions/setup
         # gains support for the new SDK.
         os: [ubuntu-latest, windows-latest, macos-15]
+        # At most five macOS jobs can run at the same time, and they can wait long
+        # for a runner, so pull requests only use the oldest and the newest GHC on
+        # macOS.  Runs on `master` use all of them.
+        exclude: >-
+          ${{ fromJSON(github.event_name == 'pull_request'
+              && '[{"os":"macos-15","ghc":"9.8"},
+                   {"os":"macos-15","ghc":"9.10"},
+                   {"os":"macos-15","ghc":"9.12.4"}]'
+              || '[]') }}
 
     steps:
     # Resolve e.g. `9.10` to its newest release, in the same way and using the same
