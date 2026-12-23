@@ -2,7 +2,7 @@
 {-# LANGUAGE DeriveGeneric  #-}
 {-# LANGUAGE NamedFieldPuns #-}
 
-module Test.Ghc.Generators (ArbHsDecl (..), ArbClassModule (..), ArbFamilyModule (..), FamilyHeadSource (..), BinderSource (..), ResultSource (..), ArbFamilyKindModule (..), familyKindModuleAst, ArbPatternModule (..), ArbMatchModule (..), ArbRuleModule (..), RuleString (..), ArbReexportModule (..), ArbForeignModule (..), ForeignSource (..), foreignModuleAst) where
+module Test.Ghc.Generators (ArbHsDecl (..), ArbClassModule (..), ArbFamilyModule (..), FamilyHeadSource (..), BinderSource (..), ResultSource (..), ArbFamilyKindModule (..), familyKindModuleAst, ArbInstanceModule (..), InstanceHeadSource (..), HeadSource (..), instanceModuleAst, ArbPatternModule (..), ArbMatchModule (..), ArbRuleModule (..), RuleString (..), ArbReexportModule (..), ArbForeignModule (..), ForeignSource (..), foreignModuleAst) where
 
 import Data.Char (isUpper, isAlphaNum, isSpace)
 import Data.Foldable (toList)
@@ -371,6 +371,88 @@ familyKindModuleSource families = unlines $
     binder i PlainBinder            = "a" ++ show i
     binder i (KindedBinder kind)    = "(a" ++ show i ++ " :: " ++ kind ++ ")"
     binder i (InvisibleSource kind) = "@" ++ binder i (maybe PlainBinder KindedBinder kind)
+
+
+-- | A class instance; the name of its class is given by its position.
+data InstanceHeadSource = InstanceHeadSource
+  { instanceForall  :: Bool
+  , instanceContext :: Bool
+  , instanceHead    :: HeadSource
+  }
+  deriving (Eq, Show)
+
+-- | An instance head, built around the name of a class.
+data HeadSource
+    = PrefixHead
+    | InfixHead
+    | AppliedHead HeadSource
+    -- | @Class \@Type@
+    | KindAppliedHead HeadSource
+    | ParenthesisedHead HeadSource
+    -- | @(Class Int :: Constraint)@
+    | KindSignatureHead HeadSource
+  deriving (Eq, Show)
+
+instance Arbitrary InstanceHeadSource where
+    arbitrary = InstanceHeadSource <$> arbitrary <*> arbitrary <*> arbitrary
+    shrink (InstanceHeadSource quantified context hd) =
+         [InstanceHeadSource False context hd | quantified]
+      ++ [InstanceHeadSource quantified False hd | context]
+      ++ [InstanceHeadSource quantified context hd' | hd' <- shrink hd]
+
+instance Arbitrary HeadSource where
+    arbitrary = sized (go . min 5)
+      where
+        go n | n <= 0    = elements [PrefixHead, InfixHead]
+             | otherwise = oneof $
+                 elements [PrefixHead, InfixHead]
+                 : [ constructor <$> go (n - 1)
+                   | constructor <- [AppliedHead, KindAppliedHead, ParenthesisedHead, KindSignatureHead]
+                   ]
+    shrink hd = case hd of
+        PrefixHead           -> []
+        InfixHead            -> [PrefixHead]
+        AppliedHead hd'       -> hd' : map AppliedHead (shrink hd')
+        KindAppliedHead hd'   -> hd' : map KindAppliedHead (shrink hd')
+        ParenthesisedHead hd' -> hd' : map ParenthesisedHead (shrink hd')
+        KindSignatureHead hd' -> hd' : map KindSignatureHead (shrink hd')
+
+
+newtype ArbInstanceModule = ArbInstanceModule [InstanceHeadSource]
+
+instance Show ArbInstanceModule where
+    show (ArbInstanceModule instances) = instanceModuleSource instances
+
+instance Arbitrary ArbInstanceModule where
+    arbitrary = ArbInstanceModule <$> resize 8 arbitrary
+    shrink (ArbInstanceModule instances) = ArbInstanceModule <$> shrink instances
+
+instanceModuleAst :: ArbInstanceModule -> Located (HsModule GhcPs)
+instanceModuleAst (ArbInstanceModule instances) =
+    parseModuleWith [TypeApplications] (instanceModuleSource instances)
+
+-- | Each instance is on its own line, the first one on the second line.
+instanceModuleSource :: [InstanceHeadSource] -> String
+instanceModuleSource instances = unlines $
+    "module Example () where" : zipWith declaration [0 :: Int ..] instances
+  where
+    declaration i InstanceHeadSource {instanceForall, instanceContext, instanceHead} =
+      unwords $ ["instance"]
+             ++ ["forall a." | instanceForall]
+             ++ ["Show a =>" | instanceContext]
+             ++ [headSource ("Class" ++ show i) instanceHead]
+
+    headSource name hd = case hd of
+      PrefixHead            -> name
+      InfixHead             -> "a `" ++ name ++ "` Int"
+      AppliedHead hd'       -> operand name hd' ++ " a"
+      KindAppliedHead hd'   -> operand name hd' ++ " @Type"
+      ParenthesisedHead hd' -> "(" ++ headSource name hd' ++ ")"
+      KindSignatureHead hd' -> "(" ++ headSource name hd' ++ " :: Constraint)"
+
+    -- infix heads need parentheses to be applied
+    operand name InfixHead = headSource name (ParenthesisedHead InfixHead)
+    operand name hd        = headSource name hd
 
 
 -- Keep the source alongside the native AST so the property can model binder

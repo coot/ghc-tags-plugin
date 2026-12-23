@@ -32,6 +32,7 @@ tests = testGroup "Ghc"
     , testProperty "method visibility follows class exports, instances and lexical scope" methodExportsProp
     , testProperty "family tags follow declarations and exports; instances are exported" familyExportsProp
     , testProperty "family tags carry kinds of arguments and results" familyKindsProp
+    , testProperty "instances are tagged by the names of their classes" instanceHeadsProp
     , testProperty "pattern-bound tags preserve locations, scope and filtering" patternBindingsProp
     , testProperty "pattern-match tags name matched constructors once per line" patternMatchesProp
     , testProperty "pattern-match tags leave declaration tags unchanged" patternMatchDeclarationsProp
@@ -273,6 +274,34 @@ familyKindsProp ast@(ArbFamilyKindModule families) =
        $ actual === expected
   where
     dynFlags = error "ghcTagToTag does not use DynFlags with GHC 9.2 or newer"
+
+
+instanceHeadsProp :: ArbInstanceModule -> Property
+instanceHeadsProp ast@(ArbInstanceModule instances) =
+    let expected = [("Class" ++ show i, Just (i + 2)) | (i, _) <- zip [0 :: Int ..] instances]
+        actual =
+          [ (BSC.unpack gtTag, line gtSrcSpan)
+          | GhcTag {gtTag, gtSrcSpan, gtKind = GtkTypeClassInstance _}
+              <- getGhcTags RetainAll ExcludePatternMatches (instanceModuleAst ast)
+          ]
+        heads = concatMap (subheads . instanceHead) instances
+    in checkCoverage
+       $ cover 20 (or [True | InfixHead <- heads]) "infix heads"
+       $ cover 20 (or [True | KindAppliedHead _ <- heads]) "kind applications"
+       $ cover 20 (or [True | ParenthesisedHead _ <- heads]) "parentheses"
+       $ cover 20 (or [True | KindSignatureHead _ <- heads]) "kind signatures"
+       $ sort actual === sort expected
+  where
+    line (RealSrcSpan loc _) = Just (srcSpanStartLine loc)
+    line UnhelpfulSpan {}    = Nothing
+
+    subheads hd = hd : case hd of
+      PrefixHead            -> []
+      InfixHead             -> []
+      AppliedHead hd'       -> subheads hd'
+      KindAppliedHead hd'   -> subheads hd'
+      ParenthesisedHead hd' -> subheads hd'
+      KindSignatureHead hd' -> subheads hd'
 
 
 patternBindingsProp :: Filter -> ArbPatternModule -> Property

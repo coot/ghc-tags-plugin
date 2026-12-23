@@ -7,6 +7,8 @@
   Invisible binders are quantified, e.g. `forall k. (a :: k) -> Type`.
 - **Breaking**: `GtkTypeFamily` and `GtkDataTypeFamily` carry `FamilyBinder`s,
   which distinguish visible and invisible binders.
+- Tag class instances whose heads contain kind applications or parentheses, e.g.
+  `instance C @Type Int` or `instance (C Int)`.
 
 ## 1.1.0.0 -- 2026-12-20
 
