@@ -1,6 +1,6 @@
 # Revision history for ghc-tags-core
 
-## next version
+## 1.2.1.0 -- 2026-12-25
 
 - Tag the fields of record pattern synonyms as record fields, e.g. `x` and `y`
   of `pattern P {x, y} = (x, y)`.
