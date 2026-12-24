@@ -15,6 +15,9 @@
 - Parse ctags without the `;"` separator after the address, as written by the
   `ctags` command of macOS or by `ctags --format=1`. Search patterns can contain
   `;"` too, e.g. `/^#define SEPARATOR ";"$/`.
+- Parse the headers of other tools. Unknown ones, e.g. `!_TAG_PROC_CWD` of
+  Universal Ctags, are parsed as a `PseudoTag`. The comment can be missing, as in
+  headers of `hasktags`.
 - **Breaking**: `GtkTypeFamily` and `GtkDataTypeFamily` carry `FamilyBinder`s,
   which distinguish visible and invisible binders.
 - **Breaking**: `GtkTypeFamilyInstance` carries a `TyFamInstDecl` rather than a

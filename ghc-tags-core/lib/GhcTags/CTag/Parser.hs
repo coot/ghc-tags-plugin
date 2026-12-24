@@ -166,57 +166,27 @@ parseTagLine =
       (parseTag    <?> "failed parsing tag")
 
 
+-- | Parse a header.  Headers which are only known to some other tool are parsed
+-- as a 'PseudoTag'.
+--
 parseHeader :: Parser Header
 parseHeader = do
-    e <- AB.string "!_TAG_" $> False
-         <|>
-         AB.string "!_" $> True
-    if e then flip parsePseudoTagArgs (Text.decodeUtf8 <$> AChar.takeWhile notTabOrNewLine)
-            . PseudoTag
-            . Text.decodeUtf8
-        =<< AChar.takeWhile (\x -> notTabOrNewLine x && x /= '!')
-         else do
-      headerType <-
-            AB.string "FILE_ENCODING"     $> SomeHeaderType FileEncoding
-        <|> AB.string "FILE_FORMAT"       $> SomeHeaderType FileFormat
-        <|> AB.string "FILE_SORTED"       $> SomeHeaderType FileSorted
-        <|> AB.string "OUTPUT_MODE"       $> SomeHeaderType OutputMode
-        <|> AB.string "KIND_DESCRIPTION"  $> SomeHeaderType KindDescription
-        <|> AB.string "KIND_SEPARATOR"    $> SomeHeaderType KindSeparator
-        <|> AB.string "PROGRAM_AUTHOR"    $> SomeHeaderType ProgramAuthor
-        <|> AB.string "PROGRAM_NAME"      $> SomeHeaderType ProgramName
-        <|> AB.string "PROGRAM_URL"       $> SomeHeaderType ProgramUrl
-        <|> AB.string "PROGRAM_VERSION"   $> SomeHeaderType ProgramVersion
-        <|> AB.string "EXTRA_DESCRIPTION" $> SomeHeaderType ExtraDescription
-        <|> AB.string "FIELD_DESCRIPTION" $> SomeHeaderType FieldDescription
-      case headerType of
-        SomeHeaderType ht@FileEncoding ->
-            parsePseudoTagArgs ht (Text.decodeUtf8 <$> AChar.takeWhile notTabOrNewLine)
-        SomeHeaderType ht@FileFormat ->
-            parsePseudoTagArgs ht AChar.decimal
-        SomeHeaderType ht@FileSorted ->
-            parsePseudoTagArgs ht AChar.decimal
-        SomeHeaderType ht@OutputMode ->
-            parsePseudoTagArgs ht (Text.decodeUtf8 <$> AChar.takeWhile notTabOrNewLine)
-        SomeHeaderType ht@KindDescription ->
-            parsePseudoTagArgs ht (Text.decodeUtf8 <$> AChar.takeWhile notTabOrNewLine)
-        SomeHeaderType ht@KindSeparator ->
-            parsePseudoTagArgs ht (Text.decodeUtf8 <$> AChar.takeWhile notTabOrNewLine)
-        SomeHeaderType ht@ProgramAuthor ->
-            parsePseudoTagArgs ht (Text.decodeUtf8 <$> AChar.takeWhile notTabOrNewLine)
-        SomeHeaderType ht@ProgramName ->
-            parsePseudoTagArgs ht (Text.decodeUtf8 <$> AChar.takeWhile notTabOrNewLine)
-        SomeHeaderType ht@ProgramUrl ->
-            parsePseudoTagArgs ht (Text.decodeUtf8 <$> AChar.takeWhile notTabOrNewLine)
-        SomeHeaderType ht@ProgramVersion ->
-            parsePseudoTagArgs ht (Text.decodeUtf8 <$> AChar.takeWhile notTabOrNewLine)
-        SomeHeaderType ht@ExtraDescription ->
-            parsePseudoTagArgs ht (Text.decodeUtf8 <$> AChar.takeWhile notTabOrNewLine)
-        SomeHeaderType ht@FieldDescription ->
-            parsePseudoTagArgs ht (Text.decodeUtf8 <$> AChar.takeWhile notTabOrNewLine)
-        SomeHeaderType PseudoTag {} ->
-            error "parseHeader: impossible happened"
-
+    name <- AB.string "!_" *> AChar.takeWhile (\x -> notTabOrNewLine x && x /= '!')
+    case name of
+      "TAG_FILE_ENCODING"     -> parsePseudoTagArgs FileEncoding     parseText
+      "TAG_FILE_FORMAT"       -> parsePseudoTagArgs FileFormat       AChar.decimal
+      "TAG_FILE_SORTED"       -> parsePseudoTagArgs FileSorted       AChar.decimal
+      "TAG_OUTPUT_MODE"       -> parsePseudoTagArgs OutputMode       parseText
+      "TAG_KIND_DESCRIPTION"  -> parsePseudoTagArgs KindDescription  parseText
+      "TAG_KIND_SEPARATOR"    -> parsePseudoTagArgs KindSeparator    parseText
+      "TAG_PROGRAM_AUTHOR"    -> parsePseudoTagArgs ProgramAuthor    parseText
+      "TAG_PROGRAM_NAME"      -> parsePseudoTagArgs ProgramName      parseText
+      "TAG_PROGRAM_URL"       -> parsePseudoTagArgs ProgramUrl       parseText
+      "TAG_PROGRAM_VERSION"   -> parsePseudoTagArgs ProgramVersion   parseText
+      "TAG_EXTRA_DESCRIPTION" -> parsePseudoTagArgs ExtraDescription parseText
+      "TAG_FIELD_DESCRIPTION" -> parsePseudoTagArgs FieldDescription parseText
+      _                       -> parsePseudoTagArgs (PseudoTag (Text.decodeUtf8 name))
+                                                                     parseText
   where
     parsePseudoTagArgs :: NFData ty
                        => Show ty
@@ -225,20 +195,27 @@ parseHeader = do
                        -> Parser Header
     parsePseudoTagArgs ht parseArg =
               Header ht
-          <$> ( (Just . Text.decodeUtf8 <$> (AChar.char '!' *> AChar.takeWhile notTabOrNewLine))
-                <|> pure Nothing
-              )
+          <$> optional (AChar.char '!' *> parseText)
           <*> (AChar.char '\t' *> parseArg)
-          <*> (AChar.char '\t' *> parseComment)
+          <*> parseComment ht
+          <*  endOfLine
 
-    parseComment :: Parser Text
-    parseComment = do
-      _ <- AChar.char '/'
-      comment <- AChar.takeWhile Utils.notNewLine
-      case BSC.unsnoc comment of
-        Just (body, '/') -> Text.decodeUtf8 body <$ endOfLine
-        _ -> fail "missing closing slash in header comment"
+    parseText :: Parser Text
+    parseText = Text.decodeUtf8 <$> AChar.takeWhile notTabOrNewLine
 
+    -- Some tools omit the comment, or the slashes around it.
+    parseComment :: HeaderType ty -> Parser Text
+    parseComment ht = do
+      comment <- AChar.option "//" (AChar.char '\t' *> AChar.takeWhile Utils.notNewLine)
+      case BSC.stripPrefix "/" comment >>= BSC.stripSuffix "/" of
+        Just body -> pure (Text.decodeUtf8 body)
+        Nothing   -> Text.decodeUtf8 comment <$ guard (not (couldBeTag ht))
+
+    -- The names of standard headers start with "!_TAG_", other names could also
+    -- be names of tags.
+    couldBeTag :: HeaderType ty -> Bool
+    couldBeTag (PseudoTag name) = not ("TAG_" `Text.isPrefixOf` name)
+    couldBeTag _                = False
 
 
 -- | Parse a vim-style tag file.

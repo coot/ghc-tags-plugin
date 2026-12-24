@@ -176,10 +176,10 @@ ctagsMalformedProp input position invalid = ioProperty $ do
 
 
 ctagsMalformedHeaderProp :: ParserTags -> NonNegative Int -> Bool -> Positive Int -> Property
-ctagsMalformedHeaderProp input position emptyComment chunkSize = ioProperty $ do
+ctagsMalformedHeaderProp input position missingValue chunkSize = ioProperty $ do
   let tags = modelCTags input
-      badHeader = "!_TAG_FILE_FORMAT\t2\t/" <> if emptyComment then "\n" else "unterminated\n"
-      -- Insert the raw header to exercise its delimiters and comment syntax.
+      -- The version of the format has to be a number.
+      badHeader = "!_TAG_FILE_FORMAT" <> if missingValue then "\n" else "\tunknown\t//\n"
       (before, after) = splitAt (getNonNegative position `mod` (length tags + 1)) tags
       headerBytes = encodeCTags before <> badHeader <> encodeCTags after
   parsed <- CTag.parseTagsFileRecovering headerBytes
