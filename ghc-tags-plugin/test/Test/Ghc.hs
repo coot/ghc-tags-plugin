@@ -161,7 +161,7 @@ methodExportsProp (ArbClassModule ast@(L _ HsModule {hsmodDecls, hsmodExports}))
        $ map gtIsExported tags === expected
   where
     signatureNames :: Sig GhcPs -> [LIdP GhcPs]
-    signatureNames (ClassOpSig _ _ names _) = names
+    signatureNames (ClassOpSig _ False names _) = names
     signatureNames (TypeSig _ names _) = names
     signatureNames _ = []
 

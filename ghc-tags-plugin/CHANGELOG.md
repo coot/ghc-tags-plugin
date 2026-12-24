@@ -8,6 +8,8 @@
   bundled with a type, e.g. `module M (T (.., P, x))`, and names qualified by the
   name of the module, e.g. `module M (M.lookup)`. Their tags had a `file:`
   field, and `--exported-only` skipped them.
+- Don't tag default signatures, e.g. `default m :: Show a => a -> String`. They
+  were tagged as a second declaration of the class member.
 
 ## 1.2.0.0 -- 2026-12-24
 
