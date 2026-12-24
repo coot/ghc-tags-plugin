@@ -284,11 +284,28 @@ updateTags timings opts@Options { etags, stream, filePath = Identity tagsFile, d
            ModSummary {ms_mod, ms_location, ms_hspp_opts = dynFlags}
            lmodule = do
     case (etags, stream) of
-      (False, True)  -> updateCTags_stream
+      (False, True)  -> do
+        sorted <- isSorted
+        if sorted
+          then updateCTags_stream
+          else updateCTags
       (False, False) -> updateCTags
       (True,  _)     -> updateETags
   where
     updateCTags_stream, updateCTags, updateETags :: IO ()
+
+    -- Only sorted tags can be streamed, but other tools can write them in a
+    -- different order.  We write them sorted, so 'updateCTags' is needed only once.
+    isSorted :: IO Bool
+    isSorted = handle (\(_ :: IOException) -> pure False) $ do
+      -- the start of the file is enough, we write this header in the second line
+      start  <- withFile tagsFile ReadMode (`BS.hGet` 4096)
+      parsed <- CTag.parseTagsFileRecovering start
+      pure $ or
+        [ order == 1
+        | Right (_, tags) <- [parsed]
+        , Left (CTag.Header CTag.FileSorted _ order _) <- tags
+        ]
 
     --
     -- update ctags (streaming)
@@ -498,7 +515,8 @@ updateTags timings opts@Options { etags, stream, filePath = Identity tagsFile, d
 
               Right (Right (warnings, parsed)) -> do
                 mapM_ (printMessageDoc dynFlags ParseWarning (Just ms_mod)) warnings
-                let parsedTags = rights parsed 
+                let -- other tools can write tags in a different order
+                    parsedTags = sortBy CTag.compareTags (rights parsed)
 
                     tags :: [CTag]
                     tags = map (fixTagFilePath cwd tagsDir)
