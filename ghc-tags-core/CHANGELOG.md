@@ -1,5 +1,10 @@
 # Revision history for ghc-tags-core
 
+## next version
+
+- Tag the fields of record pattern synonyms as record fields, e.g. `x` and `y`
+  of `pattern P {x, y} = (x, y)`.
+
 ## 1.2.0.0 -- 2026-12-24
 
 - Fix the `Kind` field of type and data families, which was missing with GHC 9.8
