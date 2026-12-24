@@ -116,33 +116,40 @@ type GhcPsModule = HsModule
 #endif
 
 
--- | The GhcTags plugin.  It will run for every compiled module and have access
--- to parsed syntax tree.  It will inspect it and:
+-- | The GhcTags plugin.  It runs for every compiled module, extracts tags from
+-- its parsed syntax tree and updates the tags file:
 --
--- * update a global mutable state variable, which stores a tag map.
---   It is shared across modules compiled in the same `ghc` run.
--- * update 'tags' file.
+-- * tags of the module are replaced, tags of other modules are kept;
+-- * tags of declarations spliced by Template Haskell are added when the splices
+--   run;
+-- * with @--prune@, tags of missing source files are removed before any module
+--   is compiled.
 --
--- The global mutable variable save us from parsing the tags file for every
--- compiled module.
+-- Every update reads the whole tags file and writes it again.  It holds a lock,
+-- so modules can be compiled in parallel.
 --
 -- __The syntax tree is left unchanged.__
 --
 -- The tags file will contain location information about:
 --
---  * /top level terms/
+--  * /modules/
+--  * /terms/                                 /(only top level with @--no-locals@)/
+--  * /type and kind signatures/
 --  * /data types/
+--  * /data constructors/
 --  * /record fields/
+--  * /pattern synonyms/
 --  * /type synonyms/
 --  * /type classes/
 --  * /type class members/
---  * /type class instances/
+--  * /type class instances and their members/
 --  * /derived type class instances/          /(with @--derived-instances@)/
 --  * /type families/                           /(standalone and associated)/
 --  * /type family instances/                   /(standalone and associated)/
 --  * /data type families/                      /(standalone and associated)/
 --  * /data type families instances/            /(standalone and associated)/
 --  * /data type family instances constructors/ /(standalone and associated)/
+--  * /foreign imports and exports/
 --  * /rewrite rules/
 --  * /constructors and pattern synonyms matched by patterns/
 --                                            /(with @--pattern-matches@)/
