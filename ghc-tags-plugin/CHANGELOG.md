@@ -5,6 +5,13 @@
 - Restore the `Kind` field of type and data families, which was missing with GHC
   9.8 or newer, and fix its format for data families. Invisible binders
   are quantified, e.g. `forall k. (a :: k) -> Type`.
+- Remove a stray `Just` from the `type` field of type family instances, e.g.
+  `type:Just type instance F Int = Bool`.
+- Add the missing `Kind` field to standalone kind signatures, e.g.
+  `Kind:Type -> Type` for `type T :: Type -> Type`.
+- Omit GHC's internal suffixes from the fields of declarations spliced by
+  Template Haskell, e.g. `type:T a` rather than `type:T_a3Or a_a3On`. The
+  suffixes changed when unrelated parts of the module were edited.
 - Tag class instances whose heads contain kind applications or parentheses, e.g.
   `instance C @Type Int` or `instance (C Int)`.
 - Add `-D` or `--derived-instances` to tag derived instances, from both

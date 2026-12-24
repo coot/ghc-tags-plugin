@@ -222,8 +222,7 @@ data GhcTagKind
     | GtkTypeClassInstance             (HsType GhcPs)
     | GtkTypeClassInstanceMember       (HsType GhcPs)
     | GtkTypeFamily             (Maybe ([FamilyBinder], Either (HsKind GhcPs) GhcPsHsTyVarBndr))
-    -- ghc-8.6.5 does not provide 'TyFamInstDecl' for associated type families
-    | GtkTypeFamilyInstance     (Maybe (TyFamInstDecl GhcPs))
+    | GtkTypeFamilyInstance            (TyFamInstDecl GhcPs)
     | GtkDataTypeFamily         (Maybe ([FamilyBinder], Either (HsKind GhcPs) GhcPsHsTyVarBndr))
     | GtkDataTypeFamilyInstance (Maybe (HsKind GhcPs))
     | GtkForeignImport
@@ -1109,7 +1108,7 @@ hsDeclsToGhcTags filterBindings patternMatches derivedInstances mies decls =
         FamEqn { feqn_tycon } ->
           Just $ fixLoc decLoc $
             mkGhcTag (unSpanAnn feqn_tycon)
-                     (GtkTypeFamilyInstance (Just decl))
+                     (GtkTypeFamilyInstance decl)
                      (exported $ unSpanAnn feqn_tycon)
 
 

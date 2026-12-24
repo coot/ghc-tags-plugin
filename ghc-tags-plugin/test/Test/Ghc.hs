@@ -32,6 +32,7 @@ tests = testGroup "Ghc"
     , testProperty "method visibility follows class exports, instances and lexical scope" methodExportsProp
     , testProperty "family tags follow declarations and exports; instances are exported" familyExportsProp
     , testProperty "family tags carry kinds of arguments and results" familyKindsProp
+    , testProperty "type family instances carry their equations" familyInstancesProp
     , testProperty "instances are tagged by the names of their classes, derived ones if enabled" instanceHeadsProp
     , testProperty "pattern-bound tags preserve locations, scope and filtering" patternBindingsProp
     , testProperty "pattern-match tags name matched constructors once per line" patternMatchesProp
@@ -277,6 +278,30 @@ familyKindsProp ast@(ArbFamilyKindModule families) =
 #if MIN_VERSION_GLASGOW_HASKELL(9,8,0,0)
        $ cover 20 (with (\source -> or [True | InvisibleSource _ <- familyBinders source])) "invisible binders"
 #endif
+       $ actual === expected
+  where
+    dynFlags = error "ghcTagToTag does not use DynFlags with GHC 9.2 or newer"
+
+
+familyInstancesProp :: ArbEquationModule -> Property
+familyInstancesProp ast@(ArbEquationModule equations) =
+    let expected = sort
+          [ ("Family" ++ show i, ["type instance " ++ equationText i source])
+          | (i, source) <- zip [0 ..] equations
+          ]
+        actual = sort
+          [ ( Text.unpack (getTagName tagName)
+            , [Text.unpack fieldValue | TagField {fieldName, fieldValue} <- fields, fieldName == Text.pack "type"]
+            )
+          | Just Tag {tagName, tagKind = TkTypeFamilyInstance, tagFields = TagFields fields}
+              <- map (ghcTagToTag SingCTag dynFlags)
+                     (getGhcTags RetainAll ExcludePatternMatches IncludeDerivedInstances (equationModuleAst ast))
+          ]
+    in checkCoverage
+       $ cover 20 (any (not . equationIsDefault) equations) "top level instances"
+       $ cover 20 (any equationIsDefault equations) "defaults of associated types"
+       $ cover 20 (any equationForall equations) "quantified equations"
+       $ cover 10 (any equationIsInfix equations) "infix families"
        $ actual === expected
   where
     dynFlags = error "ghcTagToTag does not use DynFlags with GHC 9.2 or newer"
