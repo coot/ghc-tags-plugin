@@ -12,6 +12,9 @@
 - Omit GHC's internal suffixes from the fields of declarations spliced by
   Template Haskell, e.g. `type:T a` rather than `type:T_a3Or a_a3On`. The
   suffixes changed when unrelated parts of the module were edited.
+- Parse ctags without the `;"` separator after the address, as written by the
+  `ctags` command of macOS or by `ctags --format=1`. Search patterns can contain
+  `;"` too, e.g. `/^#define SEPARATOR ";"$/`.
 - **Breaking**: `GtkTypeFamily` and `GtkDataTypeFamily` carry `FamilyBinder`s,
   which distinguish visible and invisible binders.
 - **Breaking**: `GtkTypeFamilyInstance` carries a `TyFamInstDecl` rather than a

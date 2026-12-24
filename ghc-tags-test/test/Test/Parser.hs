@@ -148,22 +148,22 @@ damagedFile encode tags (NonNegative position) invalid =
   in encode before <> encodeMalformedLine invalid <> encode after
 
 
--- Exercise missing separators after both the tag name and the file path.
-data MalformedLine = MalformedLine ByteString Bool
+-- A line which ends after the tag name, the file path, or the separator before
+-- the address.
+data MalformedLine = MalformedLine ByteString Int
   deriving Show
 
 instance Arbitrary MalformedLine where
-  arbitrary = MalformedLine <$> arbitrary <*> arbitrary
-  shrink (MalformedLine bytes includePath) =
-    [MalformedLine bytes' includePath' | (bytes', includePath') <- shrink (bytes, includePath)]
+  arbitrary = MalformedLine <$> arbitrary <*> choose (0, 2)
+  shrink (MalformedLine bytes parts) =
+    [MalformedLine bytes' parts' | (bytes', parts') <- shrink (bytes, parts)]
 
 
 encodeMalformedLine :: MalformedLine -> ByteString
-encodeMalformedLine (MalformedLine bytes includePath) =
+encodeMalformedLine (MalformedLine bytes parts) =
   -- Remove record delimiters; other bytes exercise malformed UTF-8 as well.
-  -- At most one tab leaves a required ctags separator missing, even on shrinking.
   BS.filter (`notElem` [1, 9, 10, 12, 13, 127]) bytes
-    <> if includePath then "\tA.hs\n" else "\n"
+    <> BS.concat (take parts ["\tA.hs", "\t"]) <> "\n"
 
 
 ctagsMalformedProp :: ParserTags -> NonNegative Int -> MalformedLine -> Property

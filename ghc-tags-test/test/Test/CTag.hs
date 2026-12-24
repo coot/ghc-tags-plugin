@@ -28,6 +28,7 @@ tests :: TestTree
 tests = testGroup "CTag"
   [ testGroup "CTag ByteString codec"
     [ testProperty "parseTag . formatTag" roundTripCTagProp
+    , testProperty "the separator after an address is optional" optionalSeparatorProp
     , testProperty "parseHeader . formatHeader" roundTripHeaderProp
     , testProperty "formatting preserves comparison" roundTripOrderingProp
     ]
@@ -75,6 +76,7 @@ instance Arbitrary ArbCTag where
             , (2, TagLineCol <$> (getPositive <$> arbitrary) <*> (getPositive <$> arbitrary))
             , (1, TagCommand . ExCommand . (wrap '/' . fixAddr) <$> genTextNonEmpty)
             , (1, TagCommand . ExCommand . (wrap '?' . fixAddr) <$> genTextNonEmpty)
+            , (1, TagCommand . ExCommand . (wrap '/' . (";\"" <>)) <$> genTextNonEmpty)
             ]
       <*> pure NoTagDefinition
       <*> (TagFields <$> listOf genField)
@@ -189,20 +191,41 @@ roundTripCTagProp (ArbCTag tag) =
       Right tag' -> counterexample
                       (show $ Text.decodeUtf8 bs)
                       (projectTag tag === tag')
+
+
+-- | The tag after it was written to a ctags file and parsed.
+projectTag :: CTag -> CTag
+projectTag t@Tag {tagFilePath = TagFilePath path, tagAddr} =
+    t { tagFilePath = TagFilePath
+                    . Text.decodeUtf8
+                    . rawFilePathToBS
+                    . normaliseRawFilePath
+                    . rawFilePathFromBS
+                    . Text.encodeUtf8
+                    $ path
+      , tagAddr = case tagAddr of
+          TagLineCol line _ -> TagLine line
+          _                 -> tagAddr
+      }
+
+
+-- | Lines without a kind and fields don't need the @;"@ separator, e.g. @ctags@
+-- on macOS does not write it.
+optionalSeparatorProp :: ArbCTag -> Property
+optionalSeparatorProp (ArbCTag tag@Tag {tagName, tagFilePath, tagAddr}) =
+    conjoin
+      [ counterexample (show line) $
+          AChar.parseOnly (CTag.parseTag <* AChar.endOfInput) (Text.encodeUtf8 line)
+            === Right (projectTag tag { tagKind = NoKind, tagFields = TagFields [] })
+      | endOfLine <- ["\n", "\r", "\r\n"]
+      , let line = Text.intercalate "\t" [getTagName tagName, getRawFilePath tagFilePath, address]
+                <> endOfLine
+      ]
   where
-    projectTag :: CTag -> CTag
-    projectTag t@Tag {tagFilePath = TagFilePath path, tagAddr} =
-      t { tagFilePath = TagFilePath
-                      . Text.decodeUtf8
-                      . rawFilePathToBS
-                      . normaliseRawFilePath
-                      . rawFilePathFromBS
-                      . Text.encodeUtf8
-                      $ path
-        , tagAddr = case tagAddr of
-            TagLineCol line _ -> TagLine line
-            _                 -> tagAddr
-        }
+    address = case tagAddr of
+      TagLine line                   -> Text.pack (show line)
+      TagLineCol line _              -> Text.pack (show line)
+      TagCommand (ExCommand command) -> command
 
 
 
