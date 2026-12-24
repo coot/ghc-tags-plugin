@@ -1,4 +1,3 @@
-{-# LANGUAGE BangPatterns        #-}
 {-# LANGUAGE GADTs               #-}
 {-# LANGUAGE DerivingStrategies  #-}
 {-# LANGUAGE NamedFieldPuns      #-}
@@ -19,15 +18,15 @@ module GhcTags.CTag.Parser
   ) where
 
 import           Control.Arrow ((***))
-import           Control.Applicative (many, (<|>))
+import           Control.Applicative (many, optional, (<|>))
 import           Control.DeepSeq (NFData)
-import           Control.Monad (guard)
+import           Control.Monad (guard, mfilter)
 import           Data.ByteString (ByteString)
-import qualified Data.ByteString as BS
 import qualified Data.ByteString.Char8 as BSC
 import           Data.Attoparsec.ByteString  (Parser, (<?>))
 import qualified Data.Attoparsec.ByteString  as AB
 import qualified Data.Attoparsec.ByteString.Char8  as AChar
+import           Data.Attoparsec.Combinator (lookAhead)
 import           Data.Either (partitionEithers)
 import           Data.Functor (void, ($>))
 import           Data.Function (on)
@@ -94,9 +93,11 @@ parseTag =
     separator :: Parser Char
     separator = AChar.char '\t'
 
+    -- a malformed header is not a tag
     parseTagName :: Parser TagName
     parseTagName = TagName . Text.decodeUtf8
-                    <$> AChar.takeWhile notTabOrNewLine
+                    <$> mfilter (not . BSC.isPrefixOf "!_TAG_")
+                                (AChar.takeWhile notTabOrNewLine)
                     <?> "parsing tag name failed"
 
     parseTagFileName :: Parser TagFilePath
@@ -107,32 +108,28 @@ parseTag =
                       . rawFilePathFromBS
       <$> AChar.takeWhile notTabOrNewLine
 
+    -- Go until either the ';"' separator or eol.  A search pattern can contain
+    -- ';"' too, but the separator is followed by a tab or eol.
     parseExCommand :: Parser ExCommand
-    parseExCommand = (\x -> ExCommand $ Text.decodeUtf8 $ BS.take (BS.length x - 1) x)
-                 <$> AChar.scan "" go
-                 <*  AChar.anyChar
+    parseExCommand = do
+        -- the command cannot be missing
+        guard . Utils.notNewLine =<< AChar.peekChar'
+        ExCommand . Text.decodeUtf8 . fst <$> AB.match go
       where
-        -- go until either eol or ';"' sequence is found.
-        go :: String -> Char -> Maybe String
+        go, end :: Parser ()
+        go = do
+          AChar.skipWhile (\c -> c /= ';' && Utils.notNewLine c)
+          lookAhead end <|> AChar.char ';' *> go
 
-        go !s c  | -- eol
-                   take (length Utils.endOfLine) (c : s)
-                     == reverse Utils.endOfLine
-                              = Nothing
+        end = endOfLine
+          <|> AB.string ";\"" *> (void separator <|> endOfLine)
 
-                 | -- ';"' sequence
-                   l == "\";" = Nothing
-
-                 | otherwise  = Just l
-          where
-            l = take 2 (c : s)
-
-    -- We only parse `TagLine` or `TagCommand`.
+    -- We only parse `TagLine` or `TagCommand`.  The end of line is not consumed.
     parseTagAddress :: Parser CTagAddress
     parseTagAddress =
-          TagLine <$> AChar.decimal <* (endOfLine <|> void (AB.string ";\""))
+          TagLine <$> AChar.decimal <* (void (AB.string ";\"") <|> lookAhead endOfLine)
       <|>
-          TagCommand <$> parseExCommand
+          TagCommand <$> parseExCommand <* optional (AB.string ";\"")
 
     parseKindField :: Parser TagKind
     parseKindField = do

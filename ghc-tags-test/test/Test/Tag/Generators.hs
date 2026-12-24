@@ -85,7 +85,7 @@ fixFieldText = Text.filter ( (/= ':')
                              /\ Char.isPrint)
 
 
--- address cannot contain ";\"" sequence
+-- remove ";\"", which ends an address if a tab or the end of line follows
 fixAddr :: Text -> Text
 fixAddr = fixText . Text.replace ";\"" ""
 
@@ -158,7 +158,7 @@ shrinkTag' tag@Tag {tagName, tagAddr, tagFields} =
           TagLine  addr -> TagLine `map` shrink addr
           TagCommand (ExCommand addr) ->
               TagLine 0
-            : (TagCommand . ExCommand . wrap '/' . fixAddr)
+            : (TagCommand . ExCommand . wrap '/' . fixText)
               `map` (shrink . stripEnds) addr
           NoAddress -> []
       ,  addr /= tagAddr -- wrap might restore the same address!

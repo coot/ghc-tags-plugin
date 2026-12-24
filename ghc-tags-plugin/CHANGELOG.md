@@ -12,6 +12,9 @@
 - Omit GHC's internal suffixes from the fields of declarations spliced by
   Template Haskell, e.g. `type:T a` rather than `type:T_a3Or a_a3On`. The
   suffixes changed when unrelated parts of the module were edited.
+- Keep tags without the `;"` separator after the address, as written by the
+  `ctags` command of macOS or by `ctags --format=1`. They were skipped as
+  malformed, and lost when the plugin updated the tags file.
 - Tag class instances whose heads contain kind applications or parentheses, e.g.
   `instance C @Type Int` or `instance (C Int)`.
 - Add `-D` or `--derived-instances` to tag derived instances, from both
