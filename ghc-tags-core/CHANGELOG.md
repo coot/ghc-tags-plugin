@@ -21,6 +21,8 @@
 - Read names, search patterns etc. which are not valid UTF-8 as Latin-1, e.g.
   tags of Latin-1 sources. They caused an exception with `parseTagsFile`, and
   `parseTagsFileRecovering` dropped these lines.
+- `formatHeader` always writes `utf-8` as the `FileEncoding`, since this is how
+  we encode tags files.
 - **Breaking**: `GtkTypeFamily` and `GtkDataTypeFamily` carry `FamilyBinder`s,
   which distinguish visible and invisible binders.
 - **Breaking**: `GtkTypeFamilyInstance` carries a `TyFamInstDecl` rather than a

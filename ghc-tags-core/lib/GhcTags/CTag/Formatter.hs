@@ -82,7 +82,8 @@ formatHeader :: Header -> Builder
 formatHeader Header { headerType, headerLanguage, headerArg, headerComment } =
     case headerType of
       FileEncoding ->
-        formatTextHeaderArgs "FILE_ENCODING"     headerLanguage headerArg headerComment
+        -- we always write UTF-8, whatever the file was which the header comes from
+        formatTextHeaderArgs "FILE_ENCODING"     headerLanguage "utf-8" headerComment
       FileFormat ->
         formatIntHeaderArgs "FILE_FORMAT"        headerLanguage headerArg headerComment
       FileSorted ->
