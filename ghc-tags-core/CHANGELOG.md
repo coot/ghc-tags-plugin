@@ -1,6 +1,6 @@
 # Revision history for ghc-tags-core
 
-## next version
+## 1.2.0.0 -- 2026-12-24
 
 - Fix the `Kind` field of type and data families, which was missing with GHC 9.8
   or newer, and malformed for data families, e.g. `([a], Left Type)`.

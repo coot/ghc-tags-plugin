@@ -18,7 +18,7 @@ import GHC.Types.Name.Occurrence (occNameString)
 import GHC.Types.Name.Reader (rdrNameOcc)
 import GHC.Types.SrcLoc (GenLocated (..), SrcSpan (..), unLoc, srcSpanStartLine, srcSpanStartCol, srcSpanEndLine, srcSpanEndCol)
 import qualified GHC.Utils.Outputable as Out
-import Test.Tasty (TestTree, testGroup)
+import Test.Tasty (TestTree, localOption, testGroup)
 import Test.Tasty.QuickCheck
 
 import GhcTags.Ghc
@@ -35,7 +35,9 @@ tests = testGroup "Ghc"
     , testProperty "type family instances carry their equations" familyInstancesProp
     , testProperty "instances are tagged by the names of their classes, derived ones if enabled" instanceHeadsProp
     , testProperty "pattern-bound tags preserve locations, scope and filtering" patternBindingsProp
-    , testProperty "pattern-match tags name matched constructors once per line" patternMatchesProp
+    , -- each syntactic context is rare, so run more tests
+      localOption (QuickCheckTests 2000)
+        $ testProperty "pattern-match tags name matched constructors once per line" patternMatchesProp
     , testProperty "pattern-match tags leave declaration tags unchanged" patternMatchDeclarationsProp
     , testProperty "rules are tagged at their names, unless they cannot be tag names" rulesProp
     , testProperty "a module exports its declarations by exporting itself" reexportsProp
@@ -433,9 +435,7 @@ patternMatchesProp ArbMatchModule {matchModuleSource, matchModuleAst} =
           ]
         repeated = any (\line -> let names = matched line in names /= nub names) sourceLines
         continued = any (\line -> take 1 line == " " && not (null (matched line))) sourceLines
-    in -- Each syntactic context is rare, so run more tests.
-       withMaxSuccess 2000
-       $ checkCoverage
+    in checkCoverage
        $ cover 20 repeated "repeated matches on a line"
        $ cover 20 continued "patterns spanning lines"
        $ cover 20 (any (`isInfixOf` matchModuleSource) ["[]", "()", " : "]) "built-in syntax"

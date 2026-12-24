@@ -1,6 +1,6 @@
 # Revision history for ghctags
 
-## next version
+## 1.2.0.0 -- 2026-12-24
 
 - Restore the `Kind` field of type and data families, which was missing with GHC
   9.8 or newer, and fix its format for data families. Invisible binders
