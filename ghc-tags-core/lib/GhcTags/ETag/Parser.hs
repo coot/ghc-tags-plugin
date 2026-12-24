@@ -27,7 +27,6 @@ import           Data.Functor (($>))
 import           Data.Either (partitionEithers)
 import qualified Data.Map.Strict as Map
 import qualified Data.Text as Text
-import qualified Data.Text.Encoding as Text
 
 import           GhcTags.Tag
 import qualified GhcTags.Utils as Utils
@@ -107,7 +106,7 @@ parseTagFileSection = do
 
 parseTagFilePath :: Parser TagFilePath
 parseTagFilePath =
-      TagFilePath . Text.decodeUtf8
+      TagFilePath . Utils.decodeText
                   . rawFilePathToBS
                   . normaliseRawFilePath
                   . rawFilePathFromBS
@@ -152,7 +151,7 @@ parseTag tagFilePath =
 
     parseTagName :: Parser TagName
     parseTagName =
-          TagName . Text.decodeUtf8
+          TagName . Utils.decodeText
       <$> AChar.takeWhile (\x -> x /= '\SOH' && Utils.notNewLine x)
       <*  AChar.char '\SOH'
       <?> "parsing tag name failed"
@@ -162,7 +161,7 @@ parseTag tagFilePath =
             (\t -> if Text.null t
                      then NoTagDefinition
                      else TagDefinition t)
-          . Text.decodeUtf8
+          . Utils.decodeText
       <$> AChar.takeWhile (\x -> x /= '\DEL' && Utils.notNewLine x)
       <*  AChar.char '\DEL'
       <?> "parsing tag definition failed"

@@ -18,6 +18,9 @@
 - Parse the headers of other tools. Unknown ones, e.g. `!_TAG_PROC_CWD` of
   Universal Ctags, are parsed as a `PseudoTag`. The comment can be missing, as in
   headers of `hasktags`.
+- Read names, search patterns etc. which are not valid UTF-8 as Latin-1, e.g.
+  tags of Latin-1 sources. They caused an exception with `parseTagsFile`, and
+  `parseTagsFileRecovering` dropped these lines.
 - **Breaking**: `GtkTypeFamily` and `GtkDataTypeFamily` carry `FamilyBinder`s,
   which distinguish visible and invisible binders.
 - **Breaking**: `GtkTypeFamilyInstance` carries a `TyFamInstDecl` rather than a
