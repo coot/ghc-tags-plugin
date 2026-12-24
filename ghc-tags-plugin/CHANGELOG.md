@@ -4,6 +4,10 @@
 
 - Tag the fields of record pattern synonyms as record fields, e.g. `x` and `y`
   of `pattern P {x, y} = (x, y)`.
+- Recognise more exported names: pattern synonyms and their fields which are
+  bundled with a type, e.g. `module M (T (.., P, x))`, and names qualified by the
+  name of the module, e.g. `module M (M.lookup)`. Their tags had a `file:`
+  field, and `--exported-only` skipped them.
 
 ## 1.2.0.0 -- 2026-12-24
 
