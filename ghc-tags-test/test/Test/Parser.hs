@@ -6,10 +6,13 @@ module Test.Parser (tests) where
 import qualified Data.ByteString as BS
 import           Data.ByteString (ByteString)
 import qualified Data.ByteString.Builder as BB
+import qualified Data.ByteString.Char8 as BSC
 import qualified Data.ByteString.Lazy as BL
+import           Data.Char (chr, isAscii, ord)
 import           Data.Either (isRight)
 import           Data.IORef
 import qualified Data.Text as Text
+import qualified Data.Text.Encoding as Text
 
 import qualified Pipes
 import qualified Pipes.Prelude as Pipes
@@ -23,7 +26,7 @@ import qualified GhcTags.ETag as ETag
 import           GhcTags.Stream (tagParserWithWarnings)
 import           GhcTags.Tag
 
-import           Test.Tag.Generators (genTextNonEmpty)
+import           Test.Tag.Generators (fixText, genTextNonEmpty)
 
 
 tests :: TestTree
@@ -33,6 +36,7 @@ tests = testGroup "Whole-file parsing"
   , testProperty "streaming ctags round trip across chunks" streamRoundTripProp
   , testProperty "ctags recovery supports all line endings across chunks" ctagsLineEndingsProp
   , testProperty "etags recovery supports all line endings" etagsLineEndingsProp
+  , testProperty "text which is not valid UTF-8 is read as Latin-1" latin1Prop
   , testProperty "ctags recover after malformed lines" ctagsMalformedProp
   , testProperty "ctags recover after malformed headers" ctagsMalformedHeaderProp
   , testProperty "etags recover within damaged sections" etagsMalformedProp
@@ -53,7 +57,10 @@ newtype ParserTags = ParserTags [(String, Positive Int)]
 instance Arbitrary ParserTags where
   arbitrary = ParserTags <$> listOf
     ((,) <$> (Text.unpack <$> genTextNonEmpty) <*> arbitrary)
-  shrink (ParserTags tags) = ParserTags <$> shrinkList shrink tags
+  shrink (ParserTags tags) = ParserTags <$> shrinkList
+    (\tag -> [(fixName name, line) | (name, line) <- shrink tag]) tags
+    where
+      fixName = Text.unpack . fixText . Text.pack
 
 
 modelCTags :: ParserTags -> [CTag]
@@ -138,6 +145,32 @@ etagsLineEndingsProp input (NonNegative ending) = ioProperty $ do
       etags = modelETags input
   parsed <- ETag.parseTagsFileRecovering (convert (encodeETags etags))
   pure $ parsed === Right ([], etags)
+
+
+-- Source files can have other encodings than UTF-8; `ctags` and `etags` copy
+-- lines of them.
+latin1Prop :: ParserTags -> Property
+latin1Prop (ParserTags tags) = ioProperty $ do
+  let input = ParserTags [(concatMap toLatin1 name, line) | (name, line) <- tags]
+      ctags = map Right (modelCTags input)
+      etags = modelETags input
+      cbytes = encodeLatin1 (encodeCTags (modelCTags input))
+      ebytes = encodeLatin1 (encodeETags etags)
+  cparsed <- CTag.parseTagsFile cbytes
+  crecovered <- CTag.parseTagsFileRecovering cbytes
+  eparsed <- ETag.parseTagsFile ebytes
+  erecovered <- ETag.parseTagsFileRecovering ebytes
+  pure $ conjoin
+    [ cparsed === Right ctags
+    , crecovered === Right ([], ctags)
+    , eparsed === Right etags
+    , erecovered === Right ([], etags)
+    ]
+  where
+    -- A Latin-1 character is not valid UTF-8 before an ASCII one.
+    toLatin1 c | isAscii c = [c]
+               | otherwise = [chr (0xa0 + ord c `mod` 0x60), '.']
+    encodeLatin1 = BSC.pack . Text.unpack . Text.decodeUtf8
 
 
 -- Insert a malformed line before, between or after valid tags. Encoding the

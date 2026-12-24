@@ -33,7 +33,6 @@ import           Data.Function (on)
 import qualified Data.Map.Strict as Map
 import           Data.Text          (Text)
 import qualified Data.Text          as Text
-import qualified Data.Text.Encoding as Text
 
 import           GhcTags.Tag
 import qualified GhcTags.Utils as Utils
@@ -95,14 +94,14 @@ parseTag =
 
     -- a malformed header is not a tag
     parseTagName :: Parser TagName
-    parseTagName = TagName . Text.decodeUtf8
+    parseTagName = TagName . Utils.decodeText
                     <$> mfilter (not . BSC.isPrefixOf "!_TAG_")
                                 (AChar.takeWhile notTabOrNewLine)
                     <?> "parsing tag name failed"
 
     parseTagFileName :: Parser TagFilePath
     parseTagFileName =
-          TagFilePath . Text.decodeUtf8
+          TagFilePath . Utils.decodeText
                       . rawFilePathToBS
                       . normaliseRawFilePath
                       . rawFilePathFromBS
@@ -114,7 +113,7 @@ parseTag =
     parseExCommand = do
         -- the command cannot be missing
         guard . Utils.notNewLine =<< AChar.peekChar'
-        ExCommand . Text.decodeUtf8 . fst <$> AB.match go
+        ExCommand . Utils.decodeText . fst <$> AB.match go
       where
         go, end :: Parser ()
         go = do
@@ -134,7 +133,7 @@ parseTag =
     parseKindField :: Parser TagKind
     parseKindField = do
       x <-
-        Text.decodeUtf8
+        Utils.decodeText
           <$> (AB.string "kind:" *> AChar.takeWhile notTabOrNewLine)
       guard (Text.length x == 1)
       pure $ charToTagKind (Text.head x)
@@ -145,7 +144,7 @@ parseTag =
 
 parseField :: Parser TagField
 parseField =
-         on TagField Text.decodeUtf8
+         on TagField Utils.decodeText
      <$> AChar.takeWhile (\x -> x /= ':' && notTabOrNewLine x)
      <*  AChar.char ':'
      <*> AChar.takeWhile notTabOrNewLine
@@ -185,7 +184,7 @@ parseHeader = do
       "TAG_PROGRAM_VERSION"   -> parsePseudoTagArgs ProgramVersion   parseText
       "TAG_EXTRA_DESCRIPTION" -> parsePseudoTagArgs ExtraDescription parseText
       "TAG_FIELD_DESCRIPTION" -> parsePseudoTagArgs FieldDescription parseText
-      _                       -> parsePseudoTagArgs (PseudoTag (Text.decodeUtf8 name))
+      _                       -> parsePseudoTagArgs (PseudoTag (Utils.decodeText name))
                                                                      parseText
   where
     parsePseudoTagArgs :: NFData ty
@@ -201,15 +200,15 @@ parseHeader = do
           <*  endOfLine
 
     parseText :: Parser Text
-    parseText = Text.decodeUtf8 <$> AChar.takeWhile notTabOrNewLine
+    parseText = Utils.decodeText <$> AChar.takeWhile notTabOrNewLine
 
     -- Some tools omit the comment, or the slashes around it.
     parseComment :: HeaderType ty -> Parser Text
     parseComment ht = do
       comment <- AChar.option "//" (AChar.char '\t' *> AChar.takeWhile Utils.notNewLine)
       case BSC.stripPrefix "/" comment >>= BSC.stripSuffix "/" of
-        Just body -> pure (Text.decodeUtf8 body)
-        Nothing   -> Text.decodeUtf8 comment <$ guard (not (couldBeTag ht))
+        Just body -> pure (Utils.decodeText body)
+        Nothing   -> Utils.decodeText comment <$ guard (not (couldBeTag ht))
 
     -- The names of standard headers start with "!_TAG_", other names could also
     -- be names of tags.
