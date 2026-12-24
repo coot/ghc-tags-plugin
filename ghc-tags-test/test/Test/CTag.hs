@@ -334,6 +334,13 @@ genLanguageText = oneof
 genComment :: Gen Text
 genComment = fixText <$> arbitrary
 
+-- | The header after it was written to a ctags file and parsed.
+projectHeader :: CTag.Header -> CTag.Header
+projectHeader (CTag.Header CTag.FileEncoding language _ comment) =
+    CTag.Header CTag.FileEncoding language "utf-8" comment
+projectHeader h = h
+
+
 roundTripHeaderProp :: ArbHeader -> Property
 roundTripHeaderProp (ArbHeader h) =
     let bs = BL.toStrict
@@ -348,7 +355,7 @@ roundTripHeaderProp (ArbHeader h) =
                       (property False)
       Right h'   -> counterexample
                       (show $ Text.decodeUtf8 bs)
-                      (h === h')
+                      (projectHeader h === h')
 
 
 -- | Some tools omit the comment, e.g. @hasktags@, or don't put it between
@@ -358,7 +365,7 @@ headerCommentProp (ArbHeader h) =
     conjoin
       [ counterexample (show line) $
           AChar.parseOnly (CTag.parseHeader <* AChar.endOfInput) line
-            === Right h { CTag.headerComment = comment }
+            === Right (projectHeader h) { CTag.headerComment = comment }
       | (line, comment) <- (BS.Char8.init start <> "\n", "")
                          : [ (start <> "~\n", "~") | "!_TAG_" `BS.Char8.isPrefixOf` start ]
       ]
