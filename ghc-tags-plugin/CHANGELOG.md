@@ -10,6 +10,8 @@
 - Add `-D` or `--derived-instances` to tag derived instances, from both
   `deriving` clauses and standalone deriving declarations, like class instances
   written by hand.
+- Add `-P` or `--prune` to remove tags of source files which no longer exist,
+  once at the start of each `ghc` run.
 
 ## 1.1.0.0 -- 2026-12-20
 

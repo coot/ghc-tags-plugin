@@ -12,6 +12,7 @@ tests = testGroup "Options"
     [ testProperty "filtering defaults on and accepts both disabling flags" filterOptionsProp
     , testProperty "pattern matches default off and accept both enabling flags" patternMatchesOptionsProp
     , testProperty "derived instances default off and accept both enabling flags" derivedInstancesOptionsProp
+    , testProperty "pruning defaults off and accepts both enabling flags" pruneOptionsProp
     ]
 
 -- | How a switch is passed: not at all, or using its long or short form.
@@ -100,4 +101,25 @@ derivedInstancesOptionsProp flag =
              derivedInstances options
              ===
              derivedInstancesFlagToDerivedInstances flag
+           _ -> counterexample ("Failed to parse " ++ show args) False
+
+
+pruneFlagToFlag :: SwitchArg -> Maybe String
+pruneFlagToFlag LongArg  = Just "--prune"
+pruneFlagToFlag ShortArg = Just "-P"
+pruneFlagToFlag NoArg    = Nothing
+
+
+pruneOptionsProp :: SwitchArg -> Property
+pruneOptionsProp flag =
+    let args = maybeToList (pruneFlagToFlag flag)
+    in checkCoverage
+       $ cover 10 (flag == NoArg) "default"
+       $ cover 10 (flag == LongArg) "long flag"
+       $ cover 10 (flag == ShortArg) "short flag"
+       $ case runOptionParser args of
+           Success options ->
+             prune options
+             ===
+             (flag /= NoArg)
            _ -> counterexample ("Failed to parse " ++ show args) False
