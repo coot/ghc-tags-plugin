@@ -17,6 +17,9 @@
   are not encoded in UTF-8. They were skipped as malformed, and lost when the
   plugin updated the tags file.
 - Don't report headers of other tools as malformed lines.
+- Sort the tags of an existing ctags file before adding new ones. Other tools can
+  write them in a different order, e.g. `ctags --sort=foldcase`; `vim` did not
+  find some of these tags after the plugin updated the file.
 - Tag class instances whose heads contain kind applications or parentheses, e.g.
   `instance C @Type Int` or `instance (C Int)`.
 - Add `-D` or `--derived-instances` to tag derived instances, from both
