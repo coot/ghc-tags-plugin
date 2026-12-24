@@ -26,6 +26,7 @@ module GhcTags.Ghc
 
 import           Data.Char     (GeneralCategory (..), generalCategory)
 import           Data.Containers.ListUtils (nubOrdOn)
+import           Data.Data     (Data (gmapT), cast)
 import           Data.List     (partition)
 import           Data.Maybe    (mapMaybe)
 import           Data.Maybe    (maybeToList)
@@ -335,6 +336,23 @@ isMemberExported (Just ies) memberName  className  = any go ies
     go _ = False
 
 
+-- | Check if a name is bundled with a type, e.g. @P@ or @x@ in
+-- @module M (T (.., P, x))@.  This way a module can export pattern synonyms, and
+-- their fields, together with a type, which does not declare them.
+--
+isBundled :: Maybe [IE GhcPs] -> Located RdrName -> Bool
+isBundled mies (L _ name) = or
+    [ -- as in 'isMemberExported', the namespaces do not agree
+      occNameFS occName == occNameFS (rdrNameOcc name)
+#if MIN_VERSION_GHC(9,10)
+    | IEThingWith _ _ _ ns _ <- concat mies
+#else
+    | IEThingWith _ _ _ ns <- concat mies
+#endif
+    , Unqual occName <- map (ieWrappedName . unLoc) ns
+    ]
+
+
 -- | Create a 'GhcTag', effectively a smart constructor.
 --
 mkGhcTag :: Located RdrName
@@ -481,11 +499,25 @@ getGhcTags filterBindings patternMatches derivedInstances (L _ HsModule { hsmodN
     mies :: Maybe [IE GhcPs]
     mies = case map unLoc . unLoc <$> hsmodExports of
       Just ies | any exportsThisModule ies -> Nothing
-      ies                                  -> ies
+      ies                                  -> unqualify ies
 
     exportsThisModule :: IE GhcPs -> Bool
-    exportsThisModule (IEModuleContents _ (L _ name)) = Just name == (unLoc <$> hsmodName)
+    exportsThisModule (IEModuleContents _ (L _ name)) = isThisModule name
     exportsThisModule _                               = False
+
+    -- The export list can qualify names of this module, e.g.
+    -- @module M (M.lookup)@, which is required if an imported @lookup@ is also in
+    -- scope.
+    unqualify :: Data a => a -> a
+    unqualify a
+      | Just (Qual name occName) <- cast a
+      , isThisModule name
+      , Just a' <- cast (Unqual occName)
+      = a'
+      | otherwise
+      = gmapT unqualify a
+
+    isThisModule name = Just name == (unLoc <$> hsmodName)
 
     mkModNameTag (L loc modName) =
       GhcTag { gtSrcSpan    = locA loc
@@ -521,6 +553,21 @@ hsDeclsToGhcTags filterBindings patternMatches derivedInstances mies decls =
           _                      -> []
       ]
 
+    -- like 'isExported' but pattern synonyms and their fields can also be
+    -- bundled with a type
+    isExported' :: Located RdrName -> Bool
+    isExported' name =
+         isExported mies name
+      || (unLoc name `Set.member` patSynNames && isBundled mies name)
+
+    -- pattern synonyms and their fields
+    patSynNames :: Set RdrName
+    patSynNames = Set.fromList
+      [ unLoc name
+      | L _ (ValD _ (PatSynBind _ PSB { psb_id, psb_args })) <- decls
+      , name <- unSpanAnn psb_id : patSynFields psb_args
+      ]
+
     fixLoc :: SrcSpan -> GhcTag -> GhcTag
     fixLoc loc gt@GhcTag { gtSrcSpan = UnhelpfulSpan {} } = gt { gtSrcSpan = loc }
     fixLoc _   gt                                         = gt
@@ -536,7 +583,7 @@ hsDeclsToGhcTags filterBindings patternMatches derivedInstances mies decls =
               -> GhcTagKind
               -- ^ tag's kind
               -> GhcTag
-    mkGhcTag' l a k = fixLoc l $ mkGhcTag a k (isExported mies a)
+    mkGhcTag' l a k = fixLoc l $ mkGhcTag a k (isExported' a)
 
 
     mkGhcTagForMember :: SrcSpan
@@ -681,7 +728,7 @@ hsDeclsToGhcTags filterBindings patternMatches derivedInstances mies decls =
         maybeToList (mkDerivedInstanceTag decLoc sig_body) ++ tags
 
       -- value declaration
-      ValD _ hsBind  -> uncurry (++) (mkHsBindLRTags (isExported mies) signatures decLoc hsBind) ++ tags
+      ValD _ hsBind  -> uncurry (++) (mkHsBindLRTags isExported' signatures decLoc hsBind) ++ tags
 
       -- signature declaration
       SigD _ sig -> mkSigTags decLoc sig ++ tags

@@ -25,6 +25,11 @@ module Test.Ghc.Generators
   , ArbRuleModule (..)
   , RuleString (..)
   , ArbReexportModule (..)
+  , ArbPatSynModule (..)
+  , PatSynSource (..)
+  , ExportSource (..)
+  , patSynNames
+  , patSynModuleAst
   , ArbForeignModule (..)
   , ForeignSource (..)
   , foreignModuleAst
@@ -741,6 +746,90 @@ declarationSource n declaration = case declaration of
     InstanceSource -> "instance Show (Type" ++ i ++ ") where show _ = local where local = []"
   where
     i = show n
+
+
+-- | How a pattern synonym, or one of its fields, is exported.
+data ExportSource
+    = NotExported
+    | ExportedAlone
+    | ExportedWithType
+  deriving (Eq, Show, Enum, Bounded)
+
+instance Arbitrary ExportSource where
+    arbitrary = arbitraryBoundedEnum
+    shrink export = [NotExported | export /= NotExported]
+
+
+-- | A pattern synonym; its name, and names of its fields, are given by its
+-- position.
+data PatSynSource = PatSynSource
+  { patSynHasSignature :: Bool
+  , patSynExport       :: ExportSource
+  , patSynFieldExports :: [ExportSource]
+  }
+  deriving (Eq, Show)
+
+instance Arbitrary PatSynSource where
+    arbitrary = PatSynSource <$> arbitrary <*> arbitrary <*> resize 3 arbitrary
+    shrink (PatSynSource signature export fields) =
+      [ PatSynSource signature' export' fields'
+      | (signature', export', fields') <- shrink (signature, export, fields)
+      ]
+
+-- | Names of a pattern synonym and its fields.
+patSynNames :: Int -> PatSynSource -> (String, [String])
+patSynNames n PatSynSource {patSynFieldExports} =
+    ( "Pattern" ++ show n
+    , ["field" ++ show n ++ "_" ++ show i | (i, _) <- zip [0 :: Int ..] patSynFieldExports]
+    )
+
+
+-- | A module with pattern synonyms.
+data ArbPatSynModule = ArbPatSynModule
+  { patSynsQualified :: Bool
+    -- ^ whether the export list qualifies their names by the name of the module
+  , patSyns :: [PatSynSource]
+  }
+
+instance Show ArbPatSynModule where
+    show = patSynModuleSource
+
+instance Arbitrary ArbPatSynModule where
+    arbitrary = ArbPatSynModule <$> arbitrary <*> resize 8 arbitrary
+    shrink (ArbPatSynModule qualified sources) =
+      uncurry ArbPatSynModule <$> shrink (qualified, sources)
+
+patSynModuleAst :: ArbPatSynModule -> Located (HsModule GhcPs)
+patSynModuleAst = parseModule . patSynModuleSource
+
+patSynModuleSource :: ArbPatSynModule -> String
+patSynModuleSource (ArbPatSynModule qualified sources) = unlines $
+      ("module Example (" ++ intercalate ", " exports ++ ") where")
+    : "data Type = Constructor"
+    : concat (zipWith declarations [0 ..] sources)
+  where
+    exports =
+        ("Type (" ++ intercalate ", " (".." : map (qualify . snd) (exported ExportedWithType)) ++ ")")
+      : [keyword ++ qualify name | (keyword, name) <- exported ExportedAlone]
+
+    exported how =
+      [ export
+      | (n, source) <- zip [0 ..] sources
+      , let (name, fields) = patSynNames n source
+      , (export, how') <- (("pattern ", name), patSynExport source)
+                        : zip (map ((,) "") fields) (patSynFieldExports source)
+      , how == how'
+      ]
+
+    qualify name = (if qualified then "Example." else "") ++ name
+
+    declarations n source =
+         ["pattern " ++ name ++ " :: Type" | patSynHasSignature source]
+      ++ ["pattern " ++ name ++ record ++ " = (" ++ intercalate ", " fields ++ ")"]
+      where
+        (name, fields) = patSynNames n source
+        record | null fields = ""
+               | otherwise   = " {" ++ intercalate ", " fields ++ "}"
 
 
 -- | A foreign import; its Haskell name is given by its position.

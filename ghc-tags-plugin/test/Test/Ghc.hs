@@ -41,6 +41,7 @@ tests = testGroup "Ghc"
     , testProperty "pattern-match tags leave declaration tags unchanged" patternMatchDeclarationsProp
     , testProperty "rules are tagged at their names, unless they cannot be tag names" rulesProp
     , testProperty "a module exports its declarations by exporting itself" reexportsProp
+    , testProperty "pattern synonyms and their fields are exported alone or with a type" patSynExportsProp
     , testProperty "foreign imports carry C names and headers" foreignImportsProp
     ]
 
@@ -49,6 +50,12 @@ instance Arbitrary Filter where
   shrink RetainAll   = [RemoveTerms]
   shrink RemoveTerms = []
   
+
+instance Arbitrary PatternMatches where
+  arbitrary = elements [ExcludePatternMatches, IncludePatternMatches]
+  shrink IncludePatternMatches = [ExcludePatternMatches]
+  shrink ExcludePatternMatches = []
+
 
 instance Arbitrary DerivedInstances where
   arbitrary = elements [ExcludeDerivedInstances, IncludeDerivedInstances]
@@ -502,6 +509,33 @@ reexportsProp ArbReexportModule {reexportsItself, reexportModuleAst, equivalentM
        $ cover 30 (not reexportsItself) "exports another module"
        $ cover 20 (any (\(_, _, _, local) -> local) expected) "local bindings"
        $ exports reexportModuleAst === expected
+
+
+patSynExportsProp :: Filter -> PatternMatches -> ArbPatSynModule -> Property
+patSynExportsProp filterBindings patternMatches patSynModule@(ArbPatSynModule qualified sources) =
+    let expected = sort $ concat
+          [    [(name, "type signature", exported patSynExport) | patSynHasSignature]
+            ++ [(name, "pattern synonym", exported patSynExport)
+               | not patSynHasSignature || filterBindings == RetainAll]
+            ++ [ (field, "record field", exported export)
+               | (field, export) <- zip fields patSynFieldExports
+               ]
+          | (n, source@PatSynSource {patSynHasSignature, patSynExport, patSynFieldExports}) <- zip [0 ..] sources
+          , let (name, fields) = patSynNames n source
+          ]
+        exported = (/= NotExported)
+        actual = sort
+          [ (BSC.unpack gtTag, kindName gtKind, gtIsExported)
+          | GhcTag {gtTag, gtKind, gtIsExported}
+              <- getGhcTags filterBindings patternMatches IncludeDerivedInstances (patSynModuleAst patSynModule)
+          , BSC.unpack gtTag `notElem` ["Example", "Type", "Constructor"]
+          ]
+    in checkCoverage
+       $ cover 30 qualified "qualified exports"
+       $ cover 30 (any ((== ExportedWithType) . patSynExport) sources) "pattern synonyms bundled with a type"
+       $ cover 30 (any ((ExportedWithType `elem`) . patSynFieldExports) sources) "fields bundled with a type"
+       $ cover 30 (any ((NotExported `elem`) . patSynFieldExports) sources) "hidden fields"
+       $ actual === expected
 
 
 foreignImportsProp :: ArbForeignModule -> Property
