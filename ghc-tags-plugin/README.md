@@ -18,7 +18,7 @@ The plugin requires at least: `ghc >= 9.6`.
 ----------------
 
 ```
-Usage: <program> [-e|--etags] [--stream] [--debug] [--qualified] [--exported-only] [--no-locals] [-p|--pattern-matches] [-D|--derived-instances] [-F|--no-filter] [file_path]
+Usage: <program> [-e|--etags] [--stream] [--debug] [--qualified] [--exported-only] [--no-locals] [-p|--pattern-matches] [-D|--derived-instances] [-P|--prune] [-F|--no-filter] [file_path]
   write tags from ghc abstract syntax tree
 
 Available options:
@@ -34,6 +34,8 @@ Available options:
                            synonyms matched by patterns
   -D,--derived-instances   also generate tags for derived instances, from
                            deriving clauses and standalone deriving declarations
+  -P,--prune               remove tags of source files which no longer exist,
+                           once at the start of each ghc run
   -F,--no-filter           retain both signatures and definitions
 ```
 
@@ -175,6 +177,31 @@ The short form is `-fplugin-opt=Plugin.GhcTags:-D`. Instances derived by
 named after the class. For `deriving` clauses, the `instance` field contains the
 name of the type without its arguments, e.g. `Show Maybe`. Recompile modules
 after changing this option to update their tags.
+
+## ● Deleted and renamed modules
+
+Tags of a deleted or renamed module stay in the tags file. To remove them,
+enable:
+
+```
+-fplugin-opt=Plugin.GhcTags:--prune
+```
+
+The short form is `-fplugin-opt=Plugin.GhcTags:-P`. Before compiling any module,
+each `ghc` run then checks once whether the source files recorded in the tags
+file still exist, and removes the tags of those which don't. This includes tags
+written by other packages or tools which share the tags file. A build in which
+`cabal` or `stack` doesn't run `ghc` removes nothing, and neither does removing
+a module only from the `*.cabal` file.
+
+Without `--make`, e.g. with `ghc -c`, each module is usually compiled by its own
+`ghc` run, so the check is repeated for every module.
+
+Pruning is off by default, which is also useful when switching branches: tags of
+modules which don't exist on the current branch are kept. With `--prune`,
+building such a branch removes them, and they are only added again when the
+modules are recompiled. This might not happen just after switching back, since
+GHC can consider them up to date.
 
 ## ● Update timings
 

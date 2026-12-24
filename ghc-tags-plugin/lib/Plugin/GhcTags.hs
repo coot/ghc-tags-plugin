@@ -24,9 +24,12 @@ import qualified Data.ByteString.Char8   as BSC
 import qualified Data.ByteString.Lazy    as BSL
 import qualified Data.ByteString.Builder as BB
 import           Data.Functor (void)
+import           Data.Set (Set)
+import qualified Data.Set as Set
 import qualified Data.Text as Text
 import qualified Data.Text.Encoding as Text
 import           Data.Functor.Identity (Identity (..))
+import           Data.IORef (IORef, atomicModifyIORef', newIORef)
 import           Data.List (sortBy)
 import           Data.Either (rights)
 import           Data.Maybe (fromMaybe, mapMaybe)
@@ -40,6 +43,7 @@ import           System.Directory
 import qualified System.FilePath as FilePath
 #endif
 import           System.IO
+import           System.IO.Unsafe (unsafePerformIO)
 
 import           Options.Applicative.Types (ParserFailure (..))
 
@@ -100,6 +104,7 @@ import           Plugin.GhcTags.Options
 import           Plugin.GhcTags.AtomicFile
 import           Plugin.GhcTags.FileLock
 import           Plugin.GhcTags.Timing
+import           Plugin.GhcTags.Prune (Pruned (..), pruneTagsFile)
 import           Plugin.GhcTags.Project (TagsAtRoot (..), resolveTagsFile)
 import qualified Plugin.GhcTags.CTag as CTag
 
@@ -632,14 +637,64 @@ updateTags timings opts@Options { etags, stream, filePath = Identity tagsFile, d
 
 
 --
--- Tags for Template-Haskell splices
+-- Driver plugin
 --
 
+-- | With @--make@, GHC runs it before compiling any module, even if none needs to
+-- be recompiled.  When the plugin has more than one option, GHC (as of 9.14) also
+-- runs it again for each module.
+--
+-- Without @--make@, e.g. with @ghc -c@, each module is usually compiled by its
+-- own process, so it runs for every module.
+--
 ghcTagsDriverPlugin :: [CommandLineOption] -> HscEnv -> IO HscEnv
 ghcTagsDriverPlugin opts env@HscEnv{ hsc_hooks } = do
+    pruneMissingFiles opts (hsc_dflags env)
     let hook = ghcTagsMetaHook opts (hsc_dflags env)
     return env { hsc_hooks = hsc_hooks { runMetaHook = Just hook } }
 
+
+-- | Tags files which were already pruned by this GHC process.
+--
+prunedTagsFiles :: IORef (Set FilePath)
+prunedTagsFiles = unsafePerformIO (newIORef Set.empty)
+{-# NOINLINE prunedTagsFiles #-}
+
+
+-- | Remove tags of source files which no longer exist, if enabled by @--prune@.
+-- It is done once per GHC process for each tags file.
+--
+-- Failures are reported, but unlike when updating tags they don't stop the
+-- compilation: the tags file is left as it was.
+--
+pruneMissingFiles :: [CommandLineOption] -> DynFlags -> IO ()
+pruneMissingFiles options dynFlags =
+    case runOptionParser options of
+      Success parsedOptions@Options { prune = True } ->
+        handle (\(err :: IOException) ->
+                 printMessageDoc dynFlags UnhandledException Nothing (displayException err)) $
+        withResolvedOptions dynFlags Nothing parsedOptions $ \Options
+          { filePath = Identity tagsFile, etags, debug } -> do
+          firstRun <- atomicModifyIORef' prunedTagsFiles $ \done ->
+                        (Set.insert tagsFile done, tagsFile `Set.notMember` done)
+          tagsFileExists <- Directory.doesFileExist tagsFile
+          when (firstRun && tagsFileExists) $ do
+            result <- withTagsFileLock tagsFile ExclusiveLock $ pruneTagsFile etags tagsFile
+            case result of
+              Left err ->
+                printMessageDoc dynFlags ParserException Nothing err
+              Right Pruned { prunedFiles, prunedWarnings } -> do
+                mapM_ (printMessageDoc dynFlags ParseWarning Nothing) prunedWarnings
+                when debug $
+                  printMessageDoc dynFlags DebugMessage Nothing
+                    ("pruned files: " ++ show prunedFiles)
+      -- invalid options are reported when tags are updated
+      _ -> pure ()
+
+
+--
+-- Tags for Template-Haskell splices
+--
 
 -- | DynFlags plugin which extract tags from TH splices.
 --

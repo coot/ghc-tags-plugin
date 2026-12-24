@@ -82,6 +82,12 @@ derivedInstancesParser =
           <> help "also generate tags for derived instances, from deriving clauses and standalone deriving declarations"
         )
 
+pruneParser :: Parser Bool
+pruneParser = switch $
+       short 'P'
+    <> long "prune"
+    <> help "remove tags of source files which no longer exist, once at the start of each ghc run"
+
 filterParser :: Parser Filter
 filterParser =
         bool RemoveTerms RetainAll
@@ -127,6 +133,9 @@ data Options f = Options
     -- ^ Also generate tags for derived instances, from deriving clauses and
     -- standalone deriving declarations; disabled by default.
 
+  , prune :: Bool
+    -- ^ Remove tags of source files which no longer exist; disabled by default.
+
   , filterOption :: Filter
     -- ^ Retain signatures and definitions; filtering is enabled by default.
   }
@@ -146,6 +155,7 @@ parseOtions = Options
          <*> noLocalsParser
          <*> patternMatchesParser
          <*> derivedInstancesParser
+         <*> pruneParser
          <*> filterParser
 
 
@@ -160,19 +170,10 @@ runOptionParser :: [String]
 runOptionParser = fmap defaultOptions . execParserPure defaultPrefs parserInfo
   where
     defaultOptions :: Options Last -> Options Identity
-    defaultOptions Options { etags, stream, filePath, debug, qualified, exportedOnly, noLocals, patternMatches, derivedInstances, filterOption } =
-        Options {
-            etags,
-            stream,
-            filePath = Identity filePath',
-            debug,
-            qualified,
-            exportedOnly,
-            noLocals,
-            patternMatches,
-            derivedInstances,
-            filterOption
-          }
+    defaultOptions
+        opts@Options { etags, filePath }
+        =
+        opts { filePath = Identity filePath' }
       where
         filePath' =
           case filePath of

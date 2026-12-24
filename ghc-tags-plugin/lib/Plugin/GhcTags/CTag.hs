@@ -68,6 +68,7 @@ displayOptions Options { etags,
                          noLocals,
                          patternMatches,
                          derivedInstances,
+                         prune,
                          filterOption } =
     Text.intercalate " " $
       [ "--etags"  | etags ]
@@ -85,6 +86,8 @@ displayOptions Options { etags,
       [ "--pattern-matches" | IncludePatternMatches <- pure patternMatches ]
       ++
       [ "--derived-instances" | IncludeDerivedInstances <- pure derivedInstances ]
+      ++
+      [ "--prune" | prune ]
       ++
       [ "--no-filter" | RetainAll <- pure filterOption ]
       ++
