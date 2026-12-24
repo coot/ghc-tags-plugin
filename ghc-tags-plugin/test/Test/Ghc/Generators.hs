@@ -11,6 +11,10 @@ module Test.Ghc.Generators
   , ResultSource (..)
   , ArbFamilyKindModule (..)
   , familyKindModuleAst
+  , ArbEquationModule (..)
+  , EquationSource (..)
+  , equationText
+  , equationModuleAst
   , ArbInstanceModule (..)
   , InstanceHeadSource (..)
   , InstanceForm (..)
@@ -390,6 +394,69 @@ familyKindModuleSource families = unlines $
     binder i PlainBinder            = "a" ++ show i
     binder i (KindedBinder kind)    = "(a" ++ show i ++ " :: " ++ kind ++ ")"
     binder i (InvisibleSource kind) = "@" ++ binder i (maybe PlainBinder KindedBinder kind)
+
+
+-- | A type family instance; the name of its family is given by its position.
+data EquationSource = EquationSource
+  { equationIsDefault :: Bool
+    -- ^ a default of an associated type, rather than a top level instance
+  , equationForall    :: Bool
+  , equationIsInfix   :: Bool
+  , equationArguments :: [String]
+  , equationResult    :: String
+  }
+  deriving (Eq, Show)
+
+instance Arbitrary EquationSource where
+    arbitrary = fmap fixEquationSource $
+      EquationSource <$> arbitrary <*> arbitrary <*> arbitrary
+                     <*> resize 3 (listOf (elements ["a", "Int", "[a]", "(Maybe a)"]))
+                     <*> elements ["a", "Bool", "[a]", "Maybe (Maybe a)"]
+    shrink source@(EquationSource isDefault quantified isInfix args result) =
+      filter (/= source) $ map fixEquationSource $
+           [EquationSource False quantified isInfix args result | isDefault]
+        ++ [EquationSource isDefault False isInfix args result | quantified]
+        ++ [EquationSource isDefault quantified False args result | isInfix]
+        ++ [EquationSource isDefault quantified isInfix args' result | args' <- shrinkList (const []) args]
+        ++ [EquationSource isDefault quantified isInfix args "a"]
+
+-- | Only families with two arguments are used infix.
+fixEquationSource :: EquationSource -> EquationSource
+fixEquationSource source@EquationSource {equationIsInfix, equationArguments} =
+    source { equationIsInfix = equationIsInfix && length equationArguments == 2 }
+
+-- | The equation of a family with a given position, as printed by GHC.
+equationText :: Int -> EquationSource -> String
+equationText i EquationSource {equationForall, equationIsInfix, equationArguments, equationResult} =
+    unwords $ ["forall a." | equationForall]
+           ++ case equationArguments of
+                [a, b] | equationIsInfix -> [a, "`" ++ name ++ "`", b]
+                args                     -> name : args
+           ++ ["=", equationResult]
+  where
+    name = "Family" ++ show i
+
+
+newtype ArbEquationModule = ArbEquationModule [EquationSource]
+
+instance Show ArbEquationModule where
+    show (ArbEquationModule equations) = equationModuleSource equations
+
+instance Arbitrary ArbEquationModule where
+    arbitrary = ArbEquationModule <$> resize 8 arbitrary
+    shrink (ArbEquationModule equations) = ArbEquationModule <$> shrink equations
+
+equationModuleAst :: ArbEquationModule -> Located (HsModule GhcPs)
+equationModuleAst (ArbEquationModule equations) = parseModule (equationModuleSource equations)
+
+equationModuleSource :: [EquationSource] -> String
+equationModuleSource equations = unlines $
+       ["module Example where"]
+    ++ ["type instance " ++ equationText i source | (i, source) <- sources, not (equationIsDefault source)]
+    ++ ["class Class a where"]
+    ++ ["  type " ++ equationText i source | (i, source) <- sources, equationIsDefault source]
+  where
+    sources = zip [0 :: Int ..] equations
 
 
 -- | A class instance; the name of its class is given by its position.

@@ -727,6 +727,9 @@ ghcTagToTag sing  dynFlags GhcTag { gtSrcSpan, gtTag, gtKind, gtIsExported, gtFF
           GtkTypeSignature hsSigWcType ->
             mkField typeFieldName hsSigWcType
 
+          GtkTypeKindSignature hsSigType ->
+            mkField kindFieldName hsSigType
+
           GtkTypeSynonym hsType ->
             mkField typeFieldName hsType
 
@@ -800,6 +803,11 @@ ghcTagToTag sing  dynFlags GhcTag { gtSrcSpan, gtTag, gtKind, gtIsExported, gtFF
       . Text.words
       . Text.pack
       . Out.renderWithContext
-          Out.defaultSDocContext { Out.sdocStyle = Out.mkErrStyle Out.neverQualify }
+          Out.defaultSDocContext
+            { Out.sdocStyle = Out.mkErrStyle Out.neverQualify
+              -- names of declarations spliced by Template Haskell have uniques,
+              -- e.g. @T_a3Or@, which change when the module is edited
+            , Out.sdocSuppressUniques = True
+            }
       . Out.ppr
       $ hsType
