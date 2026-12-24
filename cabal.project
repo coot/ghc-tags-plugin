@@ -1,4 +1,4 @@
-index-state: 2026-01-02T00:00:00Z
+index-state: 2026-12-23T00:00:00Z
 
 packages: ghc-tags-plugin
           ghc-tags-core
@@ -10,9 +10,6 @@ allow-newer: pipes-safe:base
 package ghc-tags-core
   tests: True
 
-if impl (ghc >= 9.14)
-  allow-newer: *:base, *:template-haskell, *:containers, *:ghc-bignum, *:time
-
 -- GHC 9.12 ships ghc-boot-th-9.12 which exports GHC.Boot.TH.Syntax.
 -- ghc-lib-parser-9.14 also bundles that module, and ghc-lib-9.14.cabal
 -- explicitly adds -package=ghc-boot-th for GHC < 9.14, making both visible
@@ -21,3 +18,9 @@ if impl (ghc >= 9.14)
 if impl (ghc >= 9.12 && < 9.14)
   constraints: ghc-lib         ^>= 9.12,
                ghc-lib-parser  ^>= 9.12
+
+-- ghc-lib doesn't support semaphore-compat-2 yet, see
+-- https://github.com/digital-asset/ghc-lib/issues/632.  GHC 9.8 and newer ship
+-- semaphore-compat, for GHC 9.6 cabal picks the latest version.
+if impl (ghc < 9.8)
+  constraints: semaphore-compat < 2
