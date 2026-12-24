@@ -38,7 +38,9 @@ import qualified Data.Set as Set
 import           GHC.Data.FastString (bytesFS, unpackFS)
 import           GHC_IMPORT(Binds)
                               ( HsBindLR (..)
+                              , HsPatSynDetails
                               , PatSynBind (..)
+                              , RecordPatSynField (..)
                               , Sig (..)
                               )
 import           GHC_IMPORT(Decls)
@@ -871,8 +873,9 @@ hsDeclsToGhcTags filterBindings patternMatches derivedInstances mies decls =
           , mkPatternMatchTags decLoc (bindConPats hsBind)
           )
 
-        PatSynBind _ PSB { psb_id } ->
-          ( bindingTag (unSpanAnn psb_id) GtkPatternSynonym
+        PatSynBind _ PSB { psb_id, psb_args } ->
+          (    bindingTag (unSpanAnn psb_id) GtkPatternSynonym
+            ++ concatMap (\name -> bindingTag name GtkRecordField) (patSynFields psb_args)
           , mkPatternMatchTags decLoc (bindConPats hsBind)
           )
       where
@@ -924,6 +927,12 @@ hsDeclsToGhcTags filterBindings patternMatches derivedInstances mies decls =
       SigPat _ nested _ -> patternBinders nested
       NPlusKPat _ name _ _ _ _ -> [unSpanAnn name]
       _ -> []
+
+
+    -- fields of a record pattern synonym, e.g. @pattern P {x, y} = (x, y)@
+    patSynFields :: HsPatSynDetails GhcPs -> [Located RdrName]
+    patSynFields (RecCon fields) = map (unSpanAnn . foLabel . recordPatSynField) fields
+    patSynFields _               = []
 
 
     mkClsMemberTags :: SrcSpan -> Located RdrName -> Sig GhcPs -> GhcTags
