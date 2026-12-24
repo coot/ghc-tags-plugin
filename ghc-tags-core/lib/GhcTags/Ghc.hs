@@ -992,7 +992,10 @@ hsDeclsToGhcTags filterBindings patternMatches derivedInstances mies decls =
                                 (GtkTypeSignature $ mkHsWildCardBndrs hsSigType))
       . unSpanAnn )
       `map` lhs
-    mkClsMemberTags decLoc clsName (ClassOpSig _ _ lhs (L _ hsType)) =
+    -- a default signature, e.g. @default m :: Show a => a -> String@, does not
+    -- declare the method
+    mkClsMemberTags _ _ (ClassOpSig _ True _ _) = []
+    mkClsMemberTags decLoc clsName (ClassOpSig _ False lhs (L _ hsType)) =
       ( (\n -> mkGhcTagForMember decLoc n clsName
                                 (GtkTypeClassMember $ hsSigTypeToHsType hsType))
       . unSpanAnn )

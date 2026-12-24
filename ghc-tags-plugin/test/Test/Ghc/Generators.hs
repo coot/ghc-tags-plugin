@@ -174,6 +174,7 @@ instance Arbitrary ArbClassModule where
         , "(" ++ className ++ ")"
         , "(Eq(..))"
         ]
+      defaultSignatures <- sublistOf methods
       defaults <- mapM methodBinding methods
       instances <- mapM (\name -> do
         signature <- elements ["", "  " ++ name ++ " :: Int -> ()\n"]
@@ -183,6 +184,7 @@ instance Arbitrary ArbClassModule where
            "module Example " ++ exports ++ " where\n"
         ++ "class " ++ className ++ " a where\n"
         ++ concat ["  " ++ name ++ " :: a -> ()\n" | name <- methods]
+        ++ concat ["  default " ++ name ++ " :: Show a => a -> ()\n" | name <- defaultSignatures]
         ++ concat defaults
         ++ "instance " ++ className ++ " Int where\n"
         ++ concat instances
