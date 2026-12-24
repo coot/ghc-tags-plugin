@@ -121,6 +121,7 @@ data HeaderType ty where
 
     ExtraDescription  :: HeaderType Text
     FieldDescription  :: HeaderType Text
+    -- | Any other header, e.g. @PseudoTag "TAG_PROC_CWD"@ for @!_TAG_PROC_CWD@.
     PseudoTag         :: Text -> HeaderType Text
 
 deriving instance Eq (HeaderType ty)

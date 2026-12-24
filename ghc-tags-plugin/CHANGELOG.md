@@ -15,6 +15,7 @@
 - Keep tags without the `;"` separator after the address, as written by the
   `ctags` command of macOS or by `ctags --format=1`. They were skipped as
   malformed, and lost when the plugin updated the tags file.
+- Don't report headers of other tools as malformed lines.
 - Tag class instances whose heads contain kind applications or parentheses, e.g.
   `instance C @Type Int` or `instance (C Int)`.
 - Add `-D` or `--derived-instances` to tag derived instances, from both

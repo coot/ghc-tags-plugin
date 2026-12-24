@@ -30,6 +30,7 @@ tests = testGroup "CTag"
     [ testProperty "parseTag . formatTag" roundTripCTagProp
     , testProperty "the separator after an address is optional" optionalSeparatorProp
     , testProperty "parseHeader . formatHeader" roundTripHeaderProp
+    , testProperty "headers can have any comment or none" headerCommentProp
     , testProperty "formatting preserves comparison" roundTripOrderingProp
     ]
   , testGroup "TagKind to Char converstion"
@@ -320,8 +321,9 @@ instance Arbitrary ArbHeader where
 
 genPseudoTagName :: Gen Text
 genPseudoTagName =
-    suchThat (Text.filter (/= '!') . fixText <$> arbitrary)
-             (not . Text.null)
+    (<>) <$> elements ["", "TAG_"]
+         <*> suchThat (Text.filter (/= '!') . fixText <$> arbitrary)
+                      (not . Text.null)
 
 genLanguageText :: Gen (Maybe Text)
 genLanguageText = oneof
@@ -347,6 +349,25 @@ roundTripHeaderProp (ArbHeader h) =
       Right h'   -> counterexample
                       (show $ Text.decodeUtf8 bs)
                       (h === h')
+
+
+-- | Some tools omit the comment, e.g. @hasktags@, or don't put it between
+-- slashes, which is only allowed in the standard form of headers: @!_TAG_@.
+headerCommentProp :: ArbHeader -> Property
+headerCommentProp (ArbHeader h) =
+    conjoin
+      [ counterexample (show line) $
+          AChar.parseOnly (CTag.parseHeader <* AChar.endOfInput) line
+            === Right h { CTag.headerComment = comment }
+      | (line, comment) <- (BS.Char8.init start <> "\n", "")
+                         : [ (start <> "~\n", "~") | "!_TAG_" `BS.Char8.isPrefixOf` start ]
+      ]
+  where
+    -- up to the tab before the comment
+    start = BS.Char8.dropWhileEnd (/= '\t')
+          . BL.toStrict
+          . BB.toLazyByteString
+          $ CTag.formatHeader h { CTag.headerComment = "" }
 
 --
 --
