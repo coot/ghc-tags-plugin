@@ -22,6 +22,7 @@ import           Data.Function (on)
 import qualified Data.Text.Encoding as Text
 
 import           GhcTags.Tag
+import           GhcTags.Utils (filePathToBytes)
 
 
 -- | A product of two monoids: 'Builder' and 'Sum'.
@@ -91,7 +92,7 @@ formatTagsFile ts@(Tag {tagFilePath} : _) =
         if builderSize > 0
           then BB.charUtf8 '\x0c'
             <> BB.stringUtf8 endOfLine
-            <> BB.byteString (Text.encodeUtf8 $ getRawFilePath tagFilePath)
+            <> BB.byteString (filePathToBytes $ getTagFilePath tagFilePath)
             <> BB.charUtf8 ','
             <> BB.intDec builderSize
             <> BB.stringUtf8 endOfLine

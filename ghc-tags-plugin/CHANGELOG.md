@@ -2,6 +2,9 @@
 
 ## next version
 
+- Keep paths which are not valid UTF-8 when updating a tags file, except on
+  Windows. They were converted from Latin-1 to UTF-8, so these tags pointed to
+  files which don't exist, and `--prune` removed them.
 - Drop support for GHC older than 9.6.
 
 ## 1.2.1.0 -- 2026-12-25

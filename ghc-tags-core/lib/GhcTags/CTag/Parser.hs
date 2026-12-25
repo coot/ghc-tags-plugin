@@ -33,6 +33,7 @@ import           Data.Function (on)
 import qualified Data.Map.Strict as Map
 import           Data.Text          (Text)
 import qualified Data.Text          as Text
+import qualified System.OsPath      as OsPath
 
 import           GhcTags.Tag
 import qualified GhcTags.Utils as Utils
@@ -101,10 +102,8 @@ parseTag =
 
     parseTagFileName :: Parser TagFilePath
     parseTagFileName =
-          TagFilePath . Utils.decodeText
-                      . rawFilePathToBS
-                      . normaliseRawFilePath
-                      . rawFilePathFromBS
+          TagFilePath . OsPath.normalise
+                      . Utils.filePathFromBytes
       <$> AChar.takeWhile notTabOrNewLine
 
     -- Go until either the ';"' separator or eol.  A search pattern can contain

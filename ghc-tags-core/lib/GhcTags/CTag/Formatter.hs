@@ -23,7 +23,7 @@ import           Data.Text          (Text)
 import qualified Data.Text.Encoding as Text
 
 import           GhcTags.Tag
-import           GhcTags.Utils (endOfLine)
+import           GhcTags.Utils (endOfLine, filePathToBytes)
 import           GhcTags.CTag.Header
 import           GhcTags.CTag.Utils
 
@@ -36,7 +36,7 @@ formatTag Tag { tagName, tagFilePath, tagAddr, tagKind, tagFields = TagFields ta
        (BS.byteString . Text.encodeUtf8 . getTagName $ tagName)
     <> BS.charUtf8 '\t'
 
-    <> BS.byteString (Text.encodeUtf8 . getRawFilePath $ tagFilePath)
+    <> BS.byteString (filePathToBytes . getTagFilePath $ tagFilePath)
     <> BS.charUtf8 '\t'
 
     <> formatTagAddress tagAddr

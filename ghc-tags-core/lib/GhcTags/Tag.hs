@@ -45,20 +45,13 @@ module GhcTags.Tag
   , prepareTags
   , addQualifiedTags
     -- ** File paths
-  , RawFilePath
-  , rawFilePathToBS
-  , rawFilePathFromBS
-  , normaliseRawFilePath
-  , makeRelativeRawFilePath
-  , (</>)
+  , filePathFromFastString
   -- * Create 'Tag' from a 'GhcTag'
   , ghcTagToTag
   ) where
 
 import           Control.DeepSeq
 import           Data.Containers.ListUtils (nubOrd)
-import qualified Data.ByteString as BS
-import qualified Data.ByteString.Char8 as BS.Char8
 import           Data.Function (on)
 import           Data.List (groupBy, sortBy)
 import           Data.Map.Strict (Map)
@@ -68,12 +61,10 @@ import           Data.Text   (Text)
 import qualified Data.Text as Text
 import qualified Data.Text.Encoding as Text
 import           System.OsPath (OsPath)
-import qualified System.OsPath as OsPath
-import           System.IO.Unsafe (unsafePerformIO)
 
 -- GHC imports
 import           GHC.Driver.Session (DynFlags)
-import           GHC.Data.FastString (bytesFS)
+import           GHC.Data.FastString (FastString, bytesFS)
 
 import           GHC.Types.SrcLoc
                               ( SrcSpan (..)
@@ -86,25 +77,14 @@ import           GhcTags.Ghc  ( FamilyBinder (..)
                               , GhcTag (..)
                               , GhcTagKind (..)
                               )
+import           GhcTags.Utils (filePathFromBytes)
 import qualified GHC.Utils.Outputable as Out
 
 
-type RawFilePath = OsPath
-
-rawFilePathToBS :: RawFilePath -> BS.ByteString
-rawFilePathToBS = \a -> unsafePerformIO $ BS.Char8.pack <$> OsPath.decodeFS a 
-
-rawFilePathFromBS :: BS.ByteString -> RawFilePath
-rawFilePathFromBS = unsafePerformIO . OsPath.encodeFS . BS.Char8.unpack
-
-normaliseRawFilePath :: RawFilePath -> RawFilePath
-normaliseRawFilePath = OsPath.normalise
-
-makeRelativeRawFilePath :: RawFilePath -> RawFilePath -> RawFilePath
-makeRelativeRawFilePath = OsPath.makeRelative
-
-(</>) :: RawFilePath -> RawFilePath -> RawFilePath
-(</>) = (OsPath.</>)
+-- | A path from the file name of GHC's source location.
+--
+filePathFromFastString :: FastString -> OsPath
+filePathFromFastString = filePathFromBytes . bytesFS
 
 --
 -- Tag
@@ -330,14 +310,11 @@ instance NFData (TagFields tk) where
 type CTagFields = TagFields CTAG
 type ETagFields = TagFields ETAG
 
-newtype TagFilePath = TagFilePath { getRawFilePath :: Text }
-  deriving (Ord, Show)
-
-instance Eq TagFilePath where
-    (TagFilePath a) == (TagFilePath b) = a == b
+newtype TagFilePath = TagFilePath { getTagFilePath :: OsPath }
+  deriving (Eq, Ord, Show)
 
 instance NFData TagFilePath where
-  rnf = rnf . getRawFilePath
+  rnf = rnf . getTagFilePath
 
 -- | Tag record.  For either ctags or etags formats.  It is either filled with
 -- information parsed from a tags file or from *GHC* ast.
@@ -454,12 +431,11 @@ compareTags t0 t1 = on compare tagName t0 t1
 -- with equal comparison keys. Linear when comparison keys are unique.
 --
 combineTags :: (Tag tk -> Tag tk -> Ordering)
-            -> RawFilePath
+            -> OsPath
             -> [Tag tk] -> [Tag tk] -> [Tag tk]
 combineTags compareFn modPath new old =
     concatMap dedup . groupBy (\a b -> compareFn a b == EQ) $ go new old
   where
-    modPath' = rawFilePathToBS modPath
     -- Deduplicate only groups that contain at least one freshly generated tag.
     -- Old-only groups (tags from other modules passing through) must be kept
     -- intact: the etags format discards kind information, so two tags that were
@@ -467,19 +443,19 @@ combineTags compareFn modPath new old =
     -- from --no-filter) become identical after a round-trip and must not be
     -- silently collapsed on the next unrelated compilation.
     dedup group
-      | any (\t -> modPath' == Text.encodeUtf8 (getRawFilePath (tagFilePath t))) group
+      | any (\t -> modPath == getTagFilePath (tagFilePath t)) group
       = nubOrd group
       | otherwise
       = group
     go as@(a : as') bs@(b : bs')
-      | modPath' == Text.encodeUtf8 (getRawFilePath (tagFilePath b))
+      | modPath == getTagFilePath (tagFilePath b)
       = go as bs'
       | otherwise
       = case a `compareFn` b of
         LT -> a : go as' bs
         EQ -> a : go as' bs'
         GT -> b : go as  bs'
-    go [] bs = filter (\b -> modPath' /= Text.encodeUtf8 (getRawFilePath (tagFilePath b))) bs
+    go [] bs = filter (\b -> modPath /= getTagFilePath (tagFilePath b)) bs
     go as [] = as
     {-# INLINE go #-}
 
@@ -559,8 +535,7 @@ ghcTagToTag sing _dynFlags GhcTag { gtSrcSpan, gtTag, gtKind, gtIsExported, gtFF
         Just $ Tag
           { tagName       = TagName (Text.decodeUtf8 gtTag)
           , tagFilePath   = TagFilePath
-                          $ Text.decodeUtf8
-                          $ bytesFS
+                          $ filePathFromFastString
                           $ srcSpanFile realSrcSpan
 
           , tagAddr       =

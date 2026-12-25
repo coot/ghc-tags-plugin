@@ -24,8 +24,8 @@ import           Data.ByteString.Builder (Builder)
 import qualified Data.ByteString.Builder as BS
 import           Data.Foldable (traverse_)
 import           Data.Functor (($>))
-import qualified Data.Text.Encoding as Text
 import           System.IO
+import           System.OsPath (OsPath)
 
 import           Pipes ((>->), (~>))
 import qualified Pipes as Pipes
@@ -76,7 +76,7 @@ tagParserWithWarnings report parser producer = do
 combineTagsStream
     :: forall m (tk :: TAG_KIND). Monad m
     => (Tag tk -> Tag tk -> Ordering)
-    -> RawFilePath -- ^ normalised module path, relative to the tags file directory
+    -> OsPath -- ^ normalised module path, relative to the tags file directory
     -> [Tag tk]   -- ^ new tags, sorted by the supplied comparison
     -> Pipes.Producer (Tag tk) m () -- ^ sorted old tags
     -> Pipes.Producer (Tag tk) m ()
@@ -99,12 +99,11 @@ combineTagsStream compareFn modPath new old =
 -- look identical after parsing.
 deduplicateTags :: Monad m
                 => (Tag tk -> Tag tk -> Ordering)
-                -> RawFilePath
+                -> OsPath
                 -> Pipes.Pipe (Tag tk) (Tag tk) m r
 deduplicateTags compareFn modPath = go [] False
   where
-    modPath' = rawFilePathToBS modPath
-    isNew t  = modPath' == Text.encodeUtf8 (getRawFilePath (tagFilePath t))
+    isNew t  = modPath == getTagFilePath (tagFilePath t)
     go seen hasNew = do
       tag <- Pipes.await
       let inGroup = case seen of
@@ -124,20 +123,19 @@ deduplicateTags compareFn modPath = go [] False
 combineTagsPipe
     :: forall m (tk :: TAG_KIND).  Applicative m
     => (Tag tk -> Tag tk -> Ordering)
-    -> RawFilePath -- ^ normalised module path, relative to the tags file directory
+    -> OsPath -- ^ normalised module path, relative to the tags file directory
     -> Tag tk      -- ^ tag read from disc
     -> [Tag tk]    -- ^ new tags
     -> Pipes.Producer (Tag tk) m [Tag tk]
 combineTagsPipe compareFn modPath = go
   where
-    modPath' = rawFilePathToBS modPath
     go :: Tag tk -> [Tag tk]
        -> Pipes.Producer (Tag tk) m [Tag tk]
 
     -- Omit only tags pointing to the exact module path. Both paths are
     -- normalised and relative to the tags file directory.
     go tag as
-      | modPath' == Text.encodeUtf8 (getRawFilePath (tagFilePath tag))
+      | modPath == getTagFilePath (tagFilePath tag)
       = pure as
 
     go tag as@(a : as')
@@ -156,7 +154,7 @@ runCombineTagsPipe
     => Handle
     -> (Tag tk -> Tag tk -> Ordering)
     -> (Tag tk -> Builder)
-    -> RawFilePath
+    -> OsPath
     -> Tag tk
     -> Pipes.Effect (StateT [Tag tk] m) ()
 runCombineTagsPipe writeHandle compareFn formatTag modPath =

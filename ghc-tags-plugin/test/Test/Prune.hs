@@ -7,6 +7,7 @@ import           Data.List (sortBy)
 import           Data.Map.Strict (Map)
 import qualified Data.Map.Strict as Map
 import qualified Data.Text as Text
+import qualified Data.Text.Encoding as Text
 import           System.Directory.OsPath (copyFile, createDirectoryIfMissing)
 import           System.FilePath (joinPath, (</>))
 import           System.IO.Temp (withSystemTempDirectory)
@@ -17,7 +18,8 @@ import           Test.Tasty.QuickCheck
 
 import qualified GhcTags.CTag as CTag
 import qualified GhcTags.ETag as ETag
-import           GhcTags.Tag hiding ((</>))
+import           GhcTags.Tag
+import           GhcTags.Utils (filePathFromBytes)
 
 import           Plugin.GhcTags.Prune
 
@@ -85,7 +87,7 @@ formatProject format (Project files) =
     tags definition fields =
       [ Tag { tagName       = TagName (Text.pack ("tag" ++ show n))
             , tagKind       = NoKind
-            , tagFilePath   = TagFilePath (Text.pack path)
+            , tagFilePath   = TagFilePath (filePathFromBytes (Text.encodeUtf8 (Text.pack path)))
             , tagAddr       = TagLineCol n 0
             , tagDefinition = definition
             , tagFields     = fields

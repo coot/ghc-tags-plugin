@@ -16,8 +16,8 @@ import qualified Data.ByteString.Builder as BB
 import           Data.Either (rights)
 import           Data.Functor (void)
 import           Data.Maybe (mapMaybe)
-import qualified Data.Text.Encoding as Text
 import           System.IO
+import           System.OsPath (OsPath)
 
 import qualified Pipes               as Pipes
 import qualified Pipes.Attoparsec    as Pipes.AP
@@ -95,7 +95,7 @@ main = defaultMain
             bs <- BS.readFile "ghc-tags-test/test/golden/io-sim-classes.tags"
             Right tags  <- fmap (mapMaybe (either (const Nothing) Just))
                            <$> CTag.parseTagsFile bs
-            return (encodeTagFilePath (tagFilePath (head tags)), TagsNF tags)
+            return (getTagFilePath (tagFilePath (head tags)), TagsNF tags)
           )
           $ \ ~(modPath, TagsNF tags) ->
             bgroup "small"
@@ -108,7 +108,7 @@ main = defaultMain
             bs <- BS.readFile "ghc-tags-test/test/golden/ouroboros-network.tags"
             Right tags  <- fmap (mapMaybe (either (const Nothing) Just))
                            <$> CTag.parseTagsFile bs
-            return (encodeTagFilePath (tagFilePath (head tags)), TagsNF tags)
+            return (getTagFilePath (tagFilePath (head tags)), TagsNF tags)
           )
           $ \ ~(modPath, TagsNF tags) ->
             bgroup "medium"
@@ -145,7 +145,7 @@ benchStreamParseFormat fp =
             Pipes.BS.toHandle devNull)
 
 
-benchStreamTags :: FilePath -> RawFilePath -> [CTag] -> IO ()
+benchStreamTags :: FilePath -> OsPath -> [CTag] -> IO ()
 benchStreamTags filePath modPath tags =
     withFile filePath ReadMode $ \readHandle ->
       withFile "/tmp/bench.stream.tags" WriteMode $ \writeHandle -> do
@@ -160,7 +160,7 @@ benchStreamTags filePath modPath tags =
         Pipes.runEffect pipe
 
 
-benchReadTags :: FilePath -> RawFilePath -> [CTag] -> IO ()
+benchReadTags :: FilePath -> OsPath -> [CTag] -> IO ()
 benchReadTags filePath modPath tags = do
      withFile filePath ReadMode $ \readHandle ->
        withFile "/tmp/bench.stream.tags" WriteMode $ \writeHandle -> do
@@ -168,6 +168,3 @@ benchReadTags filePath modPath tags = do
            BS.hGetContents readHandle >>= CTag.parseTagsFile
          let tags'' = combineTags CTag.compareTags modPath tags (rights tags')
          BB.hPutBuilder writeHandle (CTag.formatTagsFile (Right `map` tags''))
-
-encodeTagFilePath :: TagFilePath -> RawFilePath
-encodeTagFilePath = rawFilePathFromBS . Text.encodeUtf8 . getRawFilePath

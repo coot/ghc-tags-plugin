@@ -22,7 +22,6 @@ import           Data.Functor (void)
 import           Data.Set (Set)
 import qualified Data.Set as Set
 import qualified Data.Text as Text
-import qualified Data.Text.Encoding as Text
 import           Data.Functor.Identity (Identity (..))
 import           Data.IORef (IORef, atomicModifyIORef', newIORef)
 import           Data.List (sortBy)
@@ -30,6 +29,7 @@ import           Data.Either (rights)
 import           Data.Maybe (fromMaybe, mapMaybe)
 import qualified System.Directory as Directory
 import           System.Environment (lookupEnv)
+import           System.OsPath (OsPath)
 import qualified System.OsPath as OsPath
 import           System.Directory.OsPath
 import           System.IO
@@ -78,7 +78,7 @@ import           GHC.Hs (GhcPs, GhcTc, HsModule (..), LHsDecl, LHsExpr)
 import           GHC.Utils.Outputable (($+$), ($$))
 import qualified GHC.Utils.Outputable as Out
 import qualified GHC.Utils.Ppr.Colour as PprColour
-import           GHC.Data.FastString (bytesFS)
+import           GHC.Data.FastString (mkFastString)
 
 import           GhcTags.Ghc
 import           GhcTags.Tag
@@ -315,19 +315,7 @@ updateTags timings opts@Options { etags, stream, filePath = Identity tagsFile, d
           case ml_hs_file ms_location of
             Nothing         -> pure False
             Just sourcePath -> do
-              let sourcePathBS = rawFilePathFromBS $ Text.encodeUtf8 (Text.pack sourcePath)
-                  -- Identify the module relative to the tags file, just like
-                  -- the generated tags.
-                  modulePath =
-                    fixFilePath cwd tagsDir $
-                    case GHC.getLoc lmodule of
-                      GHC.RealSrcSpan rss _ ->
-                          rawFilePathFromBS
-                        . bytesFS
-                        . GHC.srcSpanFile
-                        $ rss
-                      GHC.UnhelpfulSpan {} ->
-                        sourcePathBS
+              let modulePath = getModulePath cwd tagsDir sourcePath lmodule
                   -- text parser
                   producer :: Pipes.Producer ByteString (SafeT IO) ()
                   producer = timedProducer timings ReadTags $ case readHandle of
@@ -428,19 +416,7 @@ updateTags timings opts@Options { etags, stream, filePath = Identity tagsFile, d
         case ml_hs_file ms_location of
           Nothing         -> pure False
           Just sourcePath -> do
-            let sourcePathBS = rawFilePathFromBS $ Text.encodeUtf8 (Text.pack sourcePath)
-                -- Identify the module relative to the tags file, just like
-                -- the generated tags.
-                modulePath =
-                  fixFilePath cwd tagsDir $
-                  case GHC.getLoc lmodule of
-                    GHC.RealSrcSpan rss _ ->
-                        rawFilePathFromBS
-                      . bytesFS
-                      . GHC.srcSpanFile
-                      $ rss
-                    GHC.UnhelpfulSpan {} ->
-                      sourcePathBS
+            let modulePath = getModulePath cwd tagsDir sourcePath lmodule
 
             pres <- try @IOException $ timedNF timings ParseTags $ CTag.parseTagsFileRecovering tagsContent
             case pres of
@@ -534,18 +510,7 @@ updateTags timings opts@Options { etags, stream, filePath = Identity tagsFile, d
 
                 Right (Right (warnings, parsedTags)) -> do
                   mapM_ (printMessageDoc dynFlags ParseWarning (Just ms_mod)) warnings
-                  let sourcePathBS = rawFilePathFromBS
-                                   $ Text.encodeUtf8 (Text.pack sourcePath)
-                      modulePath =
-                        fixFilePath cwd tagsDir $
-                        case GHC.getLoc lmodule of
-                          GHC.RealSrcSpan rss _ ->
-                              rawFilePathFromBS
-                            . bytesFS
-                            . GHC.srcSpanFile
-                            $ rss
-                          GHC.UnhelpfulSpan {} ->
-                            sourcePathBS
+                  let modulePath = getModulePath cwd tagsDir sourcePath lmodule
 
                       tags :: [ETag]
                       tags = prepareTagsWithOptions opts ETag.compareTags
@@ -819,32 +784,45 @@ withResolvedOptions dynFlags mod_ opts@Options {filePath = Identity path} action
         action opts { filePath = Identity tagsFile }
 
 
-fixFilePath :: RawFilePath
+-- | Make a path relative to the tags file.
+--
+fixFilePath :: OsPath
             -- ^ current directory
-            -> RawFilePath
+            -> OsPath
             -- ^ tags file directory
-            -> RawFilePath
+            -> OsPath
             -- ^ tag's file path
-            -> RawFilePath
-fixFilePath cwd tagsDir =
-    normaliseRawFilePath
-  . makeRelativeRawFilePath tagsDir
-  . (cwd </>)
+            -> OsPath
+fixFilePath cwd tagsDir tagsFilePath =
+    OsPath.normalise
+  . OsPath.makeRelative tagsDir
+  $ cwd OsPath.</> tagsFilePath
 
 
--- we are missing `Text` based `FilePath` library!
-fixTagFilePath :: RawFilePath
+fixTagFilePath :: OsPath
                -- ^ current directory
-               -> RawFilePath
+               -> OsPath
                -- ^ tags file directory
                -> Tag tk -> Tag tk
-fixTagFilePath cwd tagsDir tag@Tag { tagFilePath = TagFilePath fp } =
-  tag { tagFilePath =
-          TagFilePath
-            ( Text.decodeUtf8 . rawFilePathToBS
-            $ fixFilePath cwd tagsDir
-                          (rawFilePathFromBS $ Text.encodeUtf8 fp))
-      }
+fixTagFilePath cwd tagsDir tag@Tag { tagFilePath = TagFilePath path } =
+  tag { tagFilePath = TagFilePath (fixFilePath cwd tagsDir path) }
+
+
+-- | Identify a module relative to the tags file, just like the generated tags.
+--
+getModulePath :: OsPath
+              -- ^ current directory
+              -> OsPath
+              -- ^ tags file directory
+              -> FilePath
+              -- ^ source file, used if the module has no location
+              -> Located a
+              -> OsPath
+getModulePath cwd tagsDir sourcePath lmodule =
+  fixFilePath cwd tagsDir . filePathFromFastString $
+    case GHC.getLoc lmodule of
+      GHC.RealSrcSpan rss _ -> GHC.srcSpanFile rss
+      GHC.UnhelpfulSpan {}  -> mkFastString sourcePath
 
 
 --

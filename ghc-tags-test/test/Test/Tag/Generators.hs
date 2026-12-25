@@ -7,6 +7,7 @@ module Test.Tag.Generators where
 import qualified Data.Char as Char
 import           Data.Text   (Text)
 import qualified Data.Text as Text
+import qualified Data.Text.Encoding as Text
 
 import           Algebra.Lattice
 
@@ -14,6 +15,7 @@ import           Test.QuickCheck
 import           Test.QuickCheck.Instances.Text ()
 
 import           GhcTags.Tag
+import           GhcTags.Utils (filePathFromBytes, filePathToBytes)
 
 --
 -- Generators
@@ -56,17 +58,14 @@ fixText :: Text -> Text
 fixText = Text.filter ( ((/= Char.Control) . Char.generalCategory)
                         /\ Char.isPrint)
 
-fixFilePath :: TagFilePath -> TagFilePath
-fixFilePath = TagFilePath
-            . Text.filter ( ((/= Char.Control) . Char.generalCategory)
-                            /\ Char.isPrint)
-            . getRawFilePath
+makeTagFilePath :: Text -> TagFilePath
+makeTagFilePath = TagFilePath . filePathFromBytes . Text.encodeUtf8
+
+tagFilePathText :: TagFilePath -> Text
+tagFilePathText = Text.decodeUtf8 . filePathToBytes . getTagFilePath
 
 genTagFilePath :: Gen TagFilePath
-genTagFilePath =
-    suchThat
-      (fixFilePath . TagFilePath . Text.pack <$> arbitrary)
-      (not . Text.null . getRawFilePath)
+genTagFilePath = makeTagFilePath <$> genTextNonEmpty
 
 genField :: Gen TagField
 genField =
@@ -180,9 +179,9 @@ shrinkTag' tag@Tag {tagName, tagAddr, tagFields} =
 
 
 shrinkTag :: Tag tk -> [Tag tk]
-shrinkTag tag@Tag {tagFilePath = TagFilePath tagFilePath} =
+shrinkTag tag@Tag {tagFilePath} =
       shrinkTag' tag
-   ++ [ tag { tagFilePath = tagFilePath' }
-      | tagFilePath' <- (fixFilePath . TagFilePath . Text.pack) `map` shrink (Text.unpack tagFilePath)
-      , not (Text.null $ getRawFilePath tagFilePath')
+   ++ [ tag { tagFilePath = makeTagFilePath path }
+      | path <- map fixText (shrink (tagFilePathText tagFilePath))
+      , not (Text.null path)
       ]

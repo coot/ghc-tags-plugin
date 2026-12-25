@@ -3,6 +3,15 @@
 ## next version
 
 - Drop support for GHC older than 9.6.
+- **Breaking**: `TagFilePath` is an `OsPath` rather than `Text`, and `combineTags`
+  takes an `OsPath`. Remove `RawFilePath` and the functions for it: use
+  `System.OsPath`, and `filePathFromBytes` and `filePathToBytes` from
+  `GhcTags.Utils`.
+- **Breaking**: rename `getRawFilePath` to `getTagFilePath`.
+- Keep the bytes of paths which are not valid UTF-8 when parsing and formatting
+  tags files, except on Windows. They were read as Latin-1, and written back in
+  UTF-8.
+- Add `filePathFromFastString`.
 
 ## 1.2.1.0 -- 2026-12-25
 
