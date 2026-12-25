@@ -30,14 +30,21 @@ module Test.Ghc.Generators
   , ExportSource (..)
   , patSynNames
   , patSynModuleAst
+  , ArbSourcePath (..)
+  , sourcePathBytes
+  , sourcePathString
   , ArbForeignModule (..)
   , ForeignSource (..)
   , foreignModuleAst
   ) where
 
+import qualified Data.ByteString as BS
 import Data.Char (isUpper, isAlphaNum, isSpace)
 import Data.Foldable (toList)
 import Data.List (intercalate, isPrefixOf, nub)
+import qualified Data.Text as Text
+import qualified Data.Text.Encoding as Text
+import Data.Word (Word8)
 import qualified GHC.Data.EnumSet as EnumSet
 import GHC.Data.FastString (mkFastString)
 import GHC.Data.StringBuffer (stringToStringBuffer)
@@ -832,6 +839,41 @@ patSynModuleSource (ArbPatSynModule qualified sources) = unlines $
         (name, fields) = patSynNames n source
         record | null fields = ""
                | otherwise   = " {" ++ intercalate ", " fields ++ "}"
+
+
+-- | Characters, and bytes which are not valid UTF-8 on their own, of a source path.
+data ArbSourcePath = ArbSourcePath
+  { sourcePathIsAscii :: Bool
+    -- ^ whether the locale can only decode ASCII, like the C locale
+  , sourcePathParts   :: [Either Word8 Char]
+  }
+  deriving Show
+
+instance Arbitrary ArbSourcePath where
+    arbitrary = ArbSourcePath <$> arbitrary <*> resize 10 (listOf part)
+      where
+        part = frequency
+          [ (1, Left <$> choose (0x80, 0xFF))
+          , (9, Right <$> elements "ab/. éżłλ€\xD7FF\xE000😀")
+          ]
+    shrink (ArbSourcePath isAscii parts) =
+      uncurry ArbSourcePath <$> shrink (isAscii, parts)
+
+sourcePathBytes :: ArbSourcePath -> BS.ByteString
+sourcePathBytes =
+    foldMap (either BS.singleton (Text.encodeUtf8 . Text.singleton)) . sourcePathParts
+
+-- | The path as GHC reads it: bytes which cannot be decoded are escaped.
+sourcePathString :: ArbSourcePath -> String
+sourcePathString (ArbSourcePath isAscii parts) = concatMap decode parts
+  where
+    decode (Left byte) = [escape byte]
+    decode (Right char)
+      | isAscii && char >= '\x80'
+      = map escape (BS.unpack (Text.encodeUtf8 (Text.singleton char)))
+      | otherwise
+      = [char]
+    escape byte = toEnum (0xDC00 + fromIntegral byte)
 
 
 -- | A foreign import; its Haskell name is given by its position.

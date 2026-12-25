@@ -51,6 +51,8 @@ module GhcTags.Tag
   ) where
 
 import           Control.DeepSeq
+import           Data.ByteString (ByteString)
+import qualified Data.ByteString as BS
 import           Data.Containers.ListUtils (nubOrd)
 import           Data.Function (on)
 import           Data.List (groupBy, sortBy)
@@ -84,7 +86,27 @@ import qualified GHC.Utils.Outputable as Out
 -- | A path from the file name of GHC's source location.
 --
 filePathFromFastString :: FastString -> OsPath
-filePathFromFastString = filePathFromBytes . bytesFS
+filePathFromFastString =
+      filePathFromBytes
+    . unescapeBytes
+    . bytesFS
+
+
+-- | GHC represents a byte @b@ of a path, which it cannot decode in the current
+-- locale, as the character @0xDC00 + b@, see
+-- 'GHC.IO.Encoding.Failure.RoundtripFailure'.  Turn these characters, encoded as
+-- three bytes, back into the original bytes.  They are not allowed in UTF-8, so
+-- valid UTF-8 is not changed.
+--
+unescapeBytes :: ByteString -> ByteString
+unescapeBytes bytes =
+    case BS.breakSubstring "\xED" bytes of
+      (before, rest) ->
+        case BS.unpack (BS.take 3 rest) of
+          []              -> bytes
+          [_, 0xB2, byte] -> before <> BS.cons byte (unescapeBytes (BS.drop 3 rest))
+          [_, 0xB3, byte] -> before <> BS.cons (byte + 0x40) (unescapeBytes (BS.drop 3 rest))
+          _               -> before <> BS.cons 0xED (unescapeBytes (BS.drop 1 rest))
 
 --
 -- Tag

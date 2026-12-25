@@ -173,7 +173,7 @@ ghcTagsParserPlugin options
         Success parsedOptions ->
            liftIO $ withResolvedOptions dynFlags (Just ms_mod) parsedOptions $ \opts@Options
              { filePath = Identity tagsFile, debug } -> do
-            tagsPath <- OsPath.encodeUtf tagsFile
+            tagsPath <- OsPath.encodeFS tagsFile
             -- wrap 'IOException's
             handle (\ioerr -> do
                      putDocLn dynFlags
@@ -285,7 +285,7 @@ updateTags timings opts@Options { etags, stream, filePath = Identity tagsFile, d
     -- the current module.  The results are written to a destination file which
     -- is then renamed to tags file.
     updateCTags_stream = do
-      tagsPath <- OsPath.encodeUtf tagsFile
+      tagsPath <- OsPath.encodeFS tagsFile
       tagsFileExists <- doesFileExist
                           tagsPath
 
@@ -400,7 +400,7 @@ updateTags timings opts@Options { etags, stream, filePath = Identity tagsFile, d
     -- update ctags (non streaming)
     --
     updateCTags = do
-      tagsPath <- OsPath.encodeUtf tagsFile
+      tagsPath <- OsPath.encodeFS tagsFile
       tagsFileExists <- doesFileExist tagsPath
 
       mbInSize <-
@@ -483,7 +483,7 @@ updateTags timings opts@Options { etags, stream, filePath = Identity tagsFile, d
     -- update etags file
     --
     updateETags = do
-      tagsPath <- OsPath.encodeUtf tagsFile
+      tagsPath <- OsPath.encodeFS tagsFile
       tagsFileExists <- doesFileExist tagsPath
 
       mbInSize <-
@@ -631,7 +631,7 @@ ghcTagsMetaHook options dynFlags request expr =
                      throwIO (GhcTagsDynFlagsPluginIOException ioerr)) $
             withUpdateTimings opts dynFlags mod_ "template-haskell" $ \timings -> do
             cwd <- getCurrentDirectory
-            tagsPath <- OsPath.encodeUtf tagsFile
+            tagsPath <- OsPath.encodeFS tagsFile
             tagsDir <- canonicalizePath (fst $ OsPath.splitFileName tagsPath)
             tagsContent <- timed timings ReadTags $ BSC.readFile tagsFile
             let newTags :: SingTagKind tk -> [Tag tk]
