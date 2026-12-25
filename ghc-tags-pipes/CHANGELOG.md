@@ -1,5 +1,9 @@
 # Revision history for ghc-tags-pipes
 
+## next version
+
+- Drop support for GHC older than 9.6.
+
 ## 0.2.0.1 -- 2026-10-23
 
 ## 0.2.0.0 -- 2026-10-22

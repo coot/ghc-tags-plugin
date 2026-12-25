@@ -2,13 +2,6 @@
 {-# LANGUAGE NamedFieldPuns      #-}
 {-# LANGUAGE ScopedTypeVariables #-}
 
-#if MIN_VERSION_GHC(8,10)
-#define GHC_IMPORT(NAME) GHC.Hs.NAME
-#else
-#define GHC_IMPORT(NAME) Hs ## NAME
-#endif
-
-
 -- | Generate tags from @'HsModule' 'GhcPs'@ representation.
 --
 module GhcTags.Ghc
@@ -37,14 +30,14 @@ import qualified Data.Set as Set
 
 -- Ghc imports
 import           GHC.Data.FastString (bytesFS, unpackFS)
-import           GHC_IMPORT(Binds)
+import           GHC.Hs.Binds
                               ( HsBindLR (..)
                               , HsPatSynDetails
                               , PatSynBind (..)
                               , RecordPatSynField (..)
                               , Sig (..)
                               )
-import           GHC_IMPORT(Decls)
+import           GHC.Hs.Decls
                               ( ForeignImport (..)
                               , ClsInstDecl (..)
                               , ConDecl (..)
@@ -66,12 +59,12 @@ import           GHC_IMPORT(Decls)
                               , TyFamInstDecl (..)
                               )
 import           GHC.Hs.Decls ( StandaloneKindSig (..) )
-import           GHC_IMPORT(ImpExp)
+import           GHC.Hs.ImpExp
                               ( IE (..)
                               , IEWildcard (..)
                               , ieWrappedName
                               )
-import           GHC_IMPORT(Extension)
+import           GHC.Hs.Extension
                               ( GhcPs
                               )
 
@@ -179,19 +172,10 @@ import           GHC.Hs       ( AnnDecl (..)
                               , SpliceDecl (..)
                               , StmtLR (..)
                               )
-#if MIN_VERSION_GHC(9,6)
 import           Language.Haskell.Syntax.Module.Name (moduleNameFS)
-#else
-import           GHC.Unit.Module.Name (moduleNameFS)
-#endif
 
-#if MIN_VERSION_GHC(9,6)
 type GhcPsModule = HsModule GhcPs
 type GhcPsHsTyVarBndr = HsTyVarBndr () GhcPs
-#else
-type GhcPsModule = HsModule
-type GhcPsHsTyVarBndr = HsTyVarBndr () GhcPs
-#endif
 
 
 -- | Type variable binder of a type or data family.
@@ -745,11 +729,7 @@ hsDeclsToGhcTags filterBindings patternMatches derivedInstances mies decls =
       -- foreign declaration
       ForD _ foreignDecl ->
         case foreignDecl of
-#if MIN_VERSION_GHC(9,6)
           ForeignImport { fd_name, fd_fi = CImport _ _ _ header spec } ->
-#else
-          ForeignImport { fd_name, fd_fi = CImport _ _ header spec _ } ->
-#endif
               (mkGhcTag' decLoc (unSpanAnn fd_name) GtkForeignImport)
                 { gtFFI    = foreignName >>= fieldText
                 , gtHeader = header >>= \(Header _ path) -> fieldText path
@@ -1021,9 +1001,6 @@ hsDeclsToGhcTags filterBindings patternMatches derivedInstances mies decls =
                                          . unSpanAnn
                                          )
                                          `map` lhs
-#if !MIN_VERSION_GHC(9,6)
-    mkSigTags _ IdSig {}               = []
-#endif
     -- TODO: generate theses with additional info (fixity)
     mkSigTags _ FixSig {}              = []
     mkSigTags _ InlineSig {}           = []

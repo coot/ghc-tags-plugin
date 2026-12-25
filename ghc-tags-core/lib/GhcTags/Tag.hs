@@ -1,4 +1,3 @@
-{-# LANGUAGE CPP                 #-}
 {-# LANGUAGE DataKinds           #-}
 {-# LANGUAGE DerivingStrategies  #-}
 {-# LANGUAGE FlexibleContexts    #-}
@@ -59,9 +58,7 @@ module GhcTags.Tag
 import           Control.DeepSeq
 import           Data.Containers.ListUtils (nubOrd)
 import qualified Data.ByteString as BS
-#if __GLASGOW_HASKELL__ >= 906
 import qualified Data.ByteString.Char8 as BS.Char8
-#endif
 import           Data.Function (on)
 import           Data.List (groupBy, sortBy)
 import           Data.Map.Strict (Map)
@@ -70,91 +67,44 @@ import qualified Data.Set as Set
 import           Data.Text   (Text)
 import qualified Data.Text as Text
 import qualified Data.Text.Encoding as Text
-#if __GLASGOW_HASKELL__ >= 906
 import           System.OsPath (OsPath)
 import qualified System.OsPath as OsPath
 import           System.IO.Unsafe (unsafePerformIO)
-#else
-import           System.FilePath.ByteString (RawFilePath)
-import qualified System.FilePath.ByteString as FilePath.BS
-#endif
 
 -- GHC imports
-#if   MIN_VERSION_GHC(9,0)
 import           GHC.Driver.Session (DynFlags)
-#else
-import           DynFlags           (DynFlags (pprUserLength))
-#endif
-#if   MIN_VERSION_GHC(9,0)
 import           GHC.Data.FastString (bytesFS)
-#else
-import           FastString          (bytesFS)
-#endif
 
-#if   MIN_VERSION_GHC(9,0)
 import           GHC.Types.SrcLoc
                               ( SrcSpan (..)
                               , srcSpanFile
                               , srcSpanStartLine
                               , srcSpanStartCol
                               )
-#else
-import           SrcLoc       ( SrcSpan (..)
-                              , srcSpanFile
-                              , srcSpanStartLine
-                              , srcSpanStartCol
-                              )
-#endif
 
 import           GhcTags.Ghc  ( FamilyBinder (..)
                               , GhcTag (..)
                               , GhcTagKind (..)
                               )
-#if   MIN_VERSION_GHC(9,0)
 import qualified GHC.Utils.Outputable as Out
-#else
-import qualified Outputable as Out
-#endif
 
 
-#if MIN_VERSION_GHC(9,6)
 type RawFilePath = OsPath
-#endif
 
 rawFilePathToBS :: RawFilePath -> BS.ByteString
-#if MIN_VERSION_GHC(9,6)
 rawFilePathToBS = \a -> unsafePerformIO $ BS.Char8.pack <$> OsPath.decodeFS a 
-#else
-rawFilePathToBS = id
-#endif
 
 rawFilePathFromBS :: BS.ByteString -> RawFilePath
-#if MIN_VERSION_GHC(9,6)
 rawFilePathFromBS = unsafePerformIO . OsPath.encodeFS . BS.Char8.unpack
-#else
-rawFilePathFromBS = id
-#endif
 
 normaliseRawFilePath :: RawFilePath -> RawFilePath
-#if MIN_VERSION_GHC(9,6)
 normaliseRawFilePath = OsPath.normalise
-#else
-normaliseRawFilePath = FilePath.BS.normalise
-#endif
 
 makeRelativeRawFilePath :: RawFilePath -> RawFilePath -> RawFilePath
-#if MIN_VERSION_GHC(9,6)
 makeRelativeRawFilePath = OsPath.makeRelative
-#else
-makeRelativeRawFilePath = FilePath.BS.makeRelative
-#endif
 
 (</>) :: RawFilePath -> RawFilePath -> RawFilePath
-#if MIN_VERSION_GHC(9,6)
 (</>) = (OsPath.</>)
-#else
-(</>) = (FilePath.BS.</>)
-#endif
 
 --
 -- Tag
@@ -602,18 +552,10 @@ instance Semigroup (Tag tk) where
 --
 ghcTagToTag :: SingTagKind tk -> DynFlags
             -> GhcTag -> Maybe (Tag tk)
-#if   MIN_VERSION_GHC(9,2)
 ghcTagToTag sing _dynFlags GhcTag { gtSrcSpan, gtTag, gtKind, gtIsExported, gtFFI, gtHeader } =
-#else
-ghcTagToTag sing  dynFlags GhcTag { gtSrcSpan, gtTag, gtKind, gtIsExported, gtFFI, gtHeader } =
-#endif
     case gtSrcSpan of
       UnhelpfulSpan {} -> Nothing
-#if   MIN_VERSION_GHC(9,0)
       RealSrcSpan realSrcSpan _ ->
-#else
-      RealSrcSpan realSrcSpan ->
-#endif
         Just $ Tag
           { tagName       = TagName (Text.decodeUtf8 gtTag)
           , tagFilePath   = TagFilePath
