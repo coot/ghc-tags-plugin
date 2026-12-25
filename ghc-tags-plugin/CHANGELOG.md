@@ -9,6 +9,9 @@
   than updating them without it, now it's slightly faster and still needs much
   less memory.
 - Drop support for GHC older than 9.6.
+- Fix GHC panics caused by paths which are not plain ASCII: with GHC running in
+  the C locale, with a tags file outside of the current directory, or if a path
+  is not valid UTF-8.
 
 ## 1.2.1.0 -- 2026-12-25
 
