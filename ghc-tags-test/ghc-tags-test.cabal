@@ -68,6 +68,5 @@ benchmark benchmark
                      , ghc-tags-core >= 1.0.0.0
                      , ghc-tags-pipes >= 0.2.0.1
                      , pipes
-                     , pipes-attoparsec
                      , pipes-bytestring
   ghc-options:         -Wall -rtsopts

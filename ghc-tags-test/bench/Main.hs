@@ -20,7 +20,6 @@ import           System.IO
 import           System.OsPath (OsPath)
 
 import qualified Pipes               as Pipes
-import qualified Pipes.Attoparsec    as Pipes.AP
 import qualified Pipes.ByteString    as Pipes.BS
 
 import           Criterion
@@ -134,15 +133,15 @@ benchReadParseFormat path = do
 benchStreamParseFormat :: FilePath -> IO ()
 benchStreamParseFormat fp =
     withFile "/dev/null" WriteMode $ \devNull ->
-      withFile fp ReadMode $ \h ->
-        Pipes.void $ Pipes.runEffect $ Pipes.for
-          (Pipes.AP.parsed
-            CTag.parseTag
-            (Pipes.BS.fromHandle h `Pipes.for` Pipes.yield))
-          (\tag ->
-            (Pipes.BS.fromLazy (BB.toLazyByteString (CTag.formatTag tag)))
-            Pipes.>->
-            Pipes.BS.toHandle devNull)
+      withFile fp ReadMode $ \h -> do
+        let tags :: Pipes.Producer CTag IO ()
+            tags =
+              tagParser
+                (either (const Nothing) Just <$> CTag.parseTagLine)
+                (void (Pipes.BS.fromHandle h))
+        Pipes.runEffect $
+          Pipes.for tags $ \tag ->
+            Pipes.liftIO $ BB.hPutBuilder devNull (CTag.formatTag tag)
 
 
 benchStreamTags :: FilePath -> OsPath -> [CTag] -> IO ()
