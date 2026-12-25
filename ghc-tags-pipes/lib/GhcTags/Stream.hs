@@ -3,7 +3,6 @@
 {-# LANGUAGE FlexibleContexts    #-}
 {-# LANGUAGE KindSignatures      #-}
 {-# LANGUAGE ScopedTypeVariables #-}
-{-# LANGUAGE TupleSections       #-}
 
 -- | Parse and combine a stream of tags.
 --
@@ -16,8 +15,8 @@ module GhcTags.Stream
     , runCombineTagsPipe
     ) where
 
-import           Control.Monad.State.Strict
 import           Control.Exception (throwIO)
+import           Control.Monad.IO.Class (MonadIO (..))
 import           Data.ByteString (ByteString)
 import           Data.Attoparsec.ByteString (Parser)
 import           Data.ByteString.Builder (Builder)
@@ -29,7 +28,6 @@ import           System.OsPath (OsPath)
 
 import           Pipes ((>->), (~>))
 import qualified Pipes as Pipes
-import qualified Pipes.Lift as Pipes
 import qualified Pipes.Attoparsec as Pipes.AP
 import           Pipes.Attoparsec (ParsingError (..))
 import qualified Pipes.ByteString as Pipes.BS
@@ -81,14 +79,19 @@ combineTagsStream
     -> Pipes.Producer (Tag tk) m () -- ^ sorted old tags
     -> Pipes.Producer (Tag tk) m ()
 combineTagsStream compareFn modPath new old =
-    merged >-> deduplicateTags compareFn modPath
+    merge new old >-> deduplicateTags compareFn modPath
   where
-    merged :: Pipes.Producer (Tag tk) m ()
-    merged = do
-      ((), remaining) <- Pipes.runStateP new $
-        Pipes.for (Pipes.hoist Pipes.lift old)
-          (\tag -> Pipes.stateP $ fmap ((),) . combineTagsPipe compareFn modPath tag)
-      traverse_ Pipes.yield remaining
+    -- Pass the remaining new tags as an argument: 'Pipes.runStateP' is many times
+    -- slower.
+    merge :: [Tag tk]
+          -> Pipes.Producer (Tag tk) m ()
+          -> Pipes.Producer (Tag tk) m ()
+    merge as tags =
+      Pipes.lift (Pipes.next tags) >>= \case
+        Left ()            -> traverse_ Pipes.yield as
+        Right (tag, tags') -> do
+          as' <- combineTagsPipe compareFn modPath tag as
+          merge as' tags'
 
 
 -- Equal tags have equal sorting keys, so only the current comparison group
@@ -147,7 +150,9 @@ combineTagsPipe compareFn modPath = go
     go tag [] = Pipes.yield tag $> []
 
 
--- | run 'combineTagsPipe' taking care of the state.
+-- | Run 'combineTagsPipe' and write its output to a handle.  It returns the
+-- remaining new tags: pass them on with the next tag read from disc, and write
+-- them after the last one.
 --
 runCombineTagsPipe
     :: MonadIO m
@@ -155,10 +160,11 @@ runCombineTagsPipe
     -> (Tag tk -> Tag tk -> Ordering)
     -> (Tag tk -> Builder)
     -> OsPath
-    -> Tag tk
-    -> Pipes.Effect (StateT [Tag tk] m) ()
-runCombineTagsPipe writeHandle compareFn formatTag modPath =
-       (\tag -> Pipes.stateP $ fmap ((),) . combineTagsPipe compareFn modPath tag)
+    -> Tag tk      -- ^ tag read from disc
+    -> [Tag tk]    -- ^ new tags
+    -> Pipes.Effect m [Tag tk]
+runCombineTagsPipe writeHandle compareFn formatTag modPath tag =
+       combineTagsPipe compareFn modPath tag
     ~> Pipes.yield . BS.toLazyByteString . formatTag
     ~> (\bs -> Pipes.BS.fromLazy bs)
     ~> (\bs -> Pipes.yield bs >-> Pipes.BS.toHandle writeHandle)
