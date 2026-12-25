@@ -12,7 +12,7 @@ module Plugin.GhcTags ( plugin, Options (..) ) where
 
 import           Control.Exception
 import           Control.Monad (when)
-import           Control.Monad.State.Strict
+import           Control.Monad.IO.Class (liftIO)
 import           Data.ByteString (ByteString)
 import qualified Data.ByteString         as BS
 import qualified Data.ByteString.Char8   as BSC
@@ -23,7 +23,8 @@ import           Data.Set (Set)
 import qualified Data.Set as Set
 import qualified Data.Text as Text
 import           Data.Functor.Identity (Identity (..))
-import           Data.IORef (IORef, atomicModifyIORef', newIORef)
+import           Data.IORef (IORef, atomicModifyIORef', modifyIORef', newIORef,
+                             readIORef)
 import           Data.List (sortBy)
 import           Data.Either (rights)
 import           Data.Maybe (fromMaybe, mapMaybe)
@@ -38,8 +39,6 @@ import           System.IO.Unsafe (unsafePerformIO)
 import           Options.Applicative.Types (ParserFailure (..))
 
 import qualified Pipes
-import           Pipes.Safe (SafeT)
-import qualified Pipes.Safe
 import qualified Pipes.ByteString as Pipes.BS
 
 import           GHC.Driver.Plugins
@@ -315,39 +314,46 @@ updateTags timings opts@Options { etags, stream, filePath = Identity tagsFile, d
           case ml_hs_file ms_location of
             Nothing         -> pure False
             Just sourcePath -> do
+              parsedCount <- newIORef (0 :: Int)
+
               let modulePath = getModulePath cwd tagsDir sourcePath lmodule
-                  -- text parser
-                  producer :: Pipes.Producer ByteString (SafeT IO) ()
+
+                  -- Used to handle exceptions of 'IO' actions.  'Pipes.Safe.catchP'
+                  -- installs a handler for each step of a pipe, which is much slower.
+                  report :: MessageType -> IOException -> IO a
+                  report messageType err = do
+                    putDocLn dynFlags (messageDoc messageType (Just ms_mod) (displayException err))
+                    -- Abort the replacement rather than publish partial tags.
+                    throwIO err
+
+                  -- pipe bytes from a file
+                  producer :: Pipes.Producer ByteString IO ()
                   producer = timedProducer timings ReadTags $ case readHandle of
                     Just inputHandle ->
-                        void (Pipes.BS.fromHandle inputHandle)
-                        `Pipes.Safe.catchP` \(e :: IOException) ->
-                          Pipes.lift $ Pipes.liftIO $
-                            -- Abort the replacement rather than publish partial tags.
-                            putDocLn dynFlags (messageDoc ReadException (Just ms_mod) (displayException e)) >> throwIO e
+                      Pipes.hoist (handle (report ReadException))
+                                  (Pipes.BS.fromHandle inputHandle)
                     Nothing -> pure ()
 
-                  parsed :: Pipes.Producer CTag (StateT Int (SafeT IO)) ()
-                  parsed = timedProducer timings ParseTags $ Pipes.for
-                    (Pipes.hoist Pipes.lift
-                      (tagParserWithWarnings
-                        (Pipes.liftIO . printMessageDoc dynFlags ParseWarning (Just ms_mod))
-                        (either (const Nothing) Just <$> CTag.parseTagLine) producer)
-                      `Pipes.Safe.catchP` \(e :: IOException) ->
-                        Pipes.liftIO $ do
-                          putDocLn dynFlags (messageDoc ParserException (Just ms_mod) (displayException e))
-                          throwIO e)
-                    (\tag -> modify' succ >> Pipes.yield tag)
+                  parsed :: Pipes.Producer CTag IO ()
+                  parsed = timedProducer timings ParseTags
+                         $ Pipes.for
+                             (tagParserWithWarnings
+                               (printMessageDoc dynFlags ParseWarning (Just ms_mod))
+                               (either (const Nothing) Just <$> CTag.parseTagLine)
+                               producer)
+                             (\tag -> Pipes.lift (modifyIORef' parsedCount succ) >> Pipes.yield tag)
 
-                  pipe :: [CTag] -> Pipes.Effect (StateT Int (SafeT IO)) ()
+                  pipe :: [CTag] -> Pipes.Effect IO ()
                   pipe newTags = Pipes.for
                     (timedProducer timings MergeTags $ combineTagsStream CTag.compareTags modulePath newTags parsed)
-                    (\tag ->
-                      Pipes.liftIO (timed timings WriteTags $ BB.hPutBuilder writeHandle (CTag.formatTag tag))
-                        `Pipes.Safe.catchP` \(e :: IOException) ->
-                          Pipes.liftIO $ do
-                            putDocLn dynFlags (messageDoc WriteException (Just ms_mod) (displayException e))
-                            throwIO e)
+                    (Pipes.lift . writeTag)
+
+                  writeTag :: CTag -> IO ()
+                  writeTag =
+                      handle (report WriteException)
+                    . timed timings WriteTags
+                    . BB.hPutBuilder writeHandle
+                    . CTag.formatTag
 
               let tags :: [CTag]
                   tags = map (fixTagFilePath cwd tagsDir)
@@ -367,11 +373,12 @@ updateTags timings opts@Options { etags, stream, filePath = Identity tagsFile, d
               -- Write header
               timed timings WriteTags $ BSL.hPut writeHandle (BB.toLazyByteString (foldMap CTag.formatHeader (CTag.headers opts)))
               -- update tags file / run 'pipe'
-              parsedTags <- Pipes.Safe.runSafeT $ execStateT (Pipes.runEffect (pipe tags)) 0
+              Pipes.runEffect (pipe tags)
 
               timed timings WriteTags (hFlush writeHandle)
 
               when debug $ do
+                parsedTags <- readIORef parsedCount
                 outSize <- hFileSize writeHandle
                 let Just inSize = mbInSize
                 printMessageDoc dynFlags DebugMessage (Just ms_mod)

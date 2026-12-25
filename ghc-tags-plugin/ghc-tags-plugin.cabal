@@ -63,12 +63,10 @@ library
                        filepath         ^>=1.4.100.1 || ^>=1.5,
                        ghc               >=9.6 && <10,
                        lukko            ^>=0.1,
-                       mtl               >=2.2 && <2.4,
                        optparse-applicative
                                          >=0.15.1 && <0.20,
                        pipes            ^>=4.3,
                        pipes-bytestring ^>=2.1,
-                       pipes-safe       ^>=2.3,
                        text              >=1.2 && <2.2,
 
                        ghc-tags-core   ^>=1.2.1.0,
