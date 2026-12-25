@@ -5,8 +5,6 @@ packages: ghc-tags-plugin
           ghc-tags-pipes
           ghc-tags-test
 
-allow-newer: pipes-safe:base
-
 package ghc-tags-core
   tests: True
 
