@@ -64,7 +64,7 @@ instance Arbitrary ArbETag where
       -- Generated etags carry declaration kinds until formatting.
       <*> genTagKind SingCTag
       <*> frequency
-            [ (3, TagFilePath <$> elements ["A.hs", "B.hs", "C.hs"])
+            [ (3, makeTagFilePath <$> elements ["A.hs", "B.hs", "C.hs"])
             , (1, genTagFilePath)
             ]
       <*> oneof [ TagLine    <$> (getPositive <$> arbitrary)

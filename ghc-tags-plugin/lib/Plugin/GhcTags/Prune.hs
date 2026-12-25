@@ -22,6 +22,7 @@ import qualified System.OsPath as OsPath
 import qualified GhcTags.CTag as CTag
 import qualified GhcTags.ETag as ETag
 import           GhcTags.Tag (Tag (..), TagFilePath (..))
+import           GhcTags.Utils (decodeText, filePathToBytes)
 
 import           Plugin.GhcTags.AtomicFile
 
@@ -82,7 +83,7 @@ pruneTagsFile etags tagsFile = do
           withAtomicFile tagsFile $ \h ->
             True <$ BB.hPutBuilder h (format missing parsed)
           pure Pruned
-            { prunedFiles    = Text.unpack . getRawFilePath <$> Set.toAscList missing
+            { prunedFiles    = map displayPath (Set.toAscList missing)
             , prunedWarnings = warnings
             }
 
@@ -98,7 +99,12 @@ isMissing :: OsPath
           -> IO Bool
 isMissing tagsDir (TagFilePath path) =
     either isDoesNotExistError (const False)
-      <$> tryIOError (do
-            -- not 'rawFilePathFromBS', which decodes each byte as a character
-            sourcePath <- OsPath.encodeUtf (Text.unpack path)
-            getModificationTime (tagsDir OsPath.</> sourcePath))
+      <$> tryIOError (getModificationTime (tagsDir OsPath.</> path))
+
+
+displayPath :: TagFilePath -> FilePath
+displayPath =
+    Text.unpack
+  . decodeText
+  . filePathToBytes
+  . getTagFilePath

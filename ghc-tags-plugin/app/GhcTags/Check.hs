@@ -36,6 +36,7 @@ import GhcTags.Tag
   ( Tag (..), TagAddress (..), TagField (..), TagFields (..)
   , TagFilePath (..), TagName (..)
   )
+import GhcTags.Utils (decodeText, filePathToBytes)
 
 
 data TagLocation = TagLocation
@@ -65,7 +66,7 @@ data SourceReport = SourceReport
 
 tagLocation :: Tag tk -> TagLocation
 tagLocation tag = TagLocation
-  { sourcePath = Text.unpack $ getRawFilePath $ tagFilePath tag
+  { sourcePath = Text.unpack . decodeText . filePathToBytes . getTagFilePath $ tagFilePath tag
   , sourceLine = case tagAddr tag of
       TagLine line      -> Just line
       TagLineCol line _ -> Just line

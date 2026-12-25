@@ -21,6 +21,11 @@ flag ghc-lib
   manual:  True
   description: Use ghc-lib rather than ghc
 
+flag os-string
+  default: False
+  manual:  False
+  description: Use filepath >= 1.5, which moved OsString to the os-string package
+
 common warnings
   ghc-options:         -Wall
                        -Wno-unticked-promoted-constructors
@@ -50,8 +55,14 @@ library
                        bytestring           >=0.10 && <0.13,
                        containers           >=0.6.0.1 && <0.9,
                        deepseq              <1.6,
-                       filepath            ^>=1.4.100.1 || ^>=1.5,
                        text                 >=1.2 && <2.2
+
+  if os(windows)
+    build-depends: filepath ^>=1.4.100.1 || ^>=1.5
+  elif flag(os-string)
+    build-depends: filepath ^>=1.5, os-string ^>=2.0
+  else
+    build-depends: filepath ^>=1.4.100.1
 
   if flag(ghc-lib)
     build-depends: ghc-lib <9.15

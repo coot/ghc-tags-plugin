@@ -12,6 +12,7 @@ import           Data.List (sort, sortBy)
 import           Data.Text (Text)
 import qualified Data.Text as Text
 import qualified Data.Text.Encoding as Text
+import qualified System.OsPath as OsPath
 
 import           Test.Tasty (TestTree, testGroup)
 import           Test.Tasty.QuickCheck (testProperty)
@@ -133,7 +134,7 @@ instance Arbitrary SignatureExample where
             TagLineCol _ col -> TagLineCol n col
             _ -> TagLine n
           signature = base { tagKind = TkTypeSignature
-                           , tagFilePath = TagFilePath "A.hs"
+                           , tagFilePath = makeTagFilePath "A.hs"
                            , tagAddr = address (location + 1)
                            }
           -- All of these share the signature's name, file and position, but
@@ -147,7 +148,7 @@ instance Arbitrary SignatureExample where
           unrelated =
             [ signature { tagKind = kind, tagAddr = TagLine location }
             , signature { tagKind = kind, tagAddr = TagLine (location + 2) }
-            , signature { tagKind = kind, tagFilePath = TagFilePath "B.hs" }
+            , signature { tagKind = kind, tagFilePath = makeTagFilePath "B.hs" }
             , signature { tagKind = kind
                         , tagName = TagName (getTagName (tagName base) <> "_other")
                         }
@@ -197,13 +198,7 @@ roundTripCTagProp (ArbCTag tag) =
 -- | The tag after it was written to a ctags file and parsed.
 projectTag :: CTag -> CTag
 projectTag t@Tag {tagFilePath = TagFilePath path, tagAddr} =
-    t { tagFilePath = TagFilePath
-                    . Text.decodeUtf8
-                    . rawFilePathToBS
-                    . normaliseRawFilePath
-                    . rawFilePathFromBS
-                    . Text.encodeUtf8
-                    $ path
+    t { tagFilePath = TagFilePath (OsPath.normalise path)
       , tagAddr = case tagAddr of
           TagLineCol line _ -> TagLine line
           _                 -> tagAddr
@@ -219,7 +214,7 @@ optionalSeparatorProp (ArbCTag tag@Tag {tagName, tagFilePath, tagAddr}) =
           AChar.parseOnly (CTag.parseTag <* AChar.endOfInput) (Text.encodeUtf8 line)
             === Right (projectTag tag { tagKind = NoKind, tagFields = TagFields [] })
       | endOfLine <- ["\n", "\r", "\r\n"]
-      , let line = Text.intercalate "\t" [getTagName tagName, getRawFilePath tagFilePath, address]
+      , let line = Text.intercalate "\t" [getTagName tagName, tagFilePathText tagFilePath, address]
                 <> endOfLine
       ]
   where

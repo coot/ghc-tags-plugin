@@ -27,6 +27,7 @@ import           Data.Functor (($>))
 import           Data.Either (partitionEithers)
 import qualified Data.Map.Strict as Map
 import qualified Data.Text as Text
+import qualified System.OsPath as OsPath
 
 import           GhcTags.Tag
 import qualified GhcTags.Utils as Utils
@@ -106,10 +107,8 @@ parseTagFileSection = do
 
 parseTagFilePath :: Parser TagFilePath
 parseTagFilePath =
-      TagFilePath . Utils.decodeText
-                  . rawFilePathToBS
-                  . normaliseRawFilePath
-                  . rawFilePathFromBS
+      TagFilePath . OsPath.normalise
+                  . Utils.filePathFromBytes
   <$> AChar.takeWhile (\x -> x /= ',' && Utils.notNewLine x)
   <*  AChar.char ','
   <*  (AChar.decimal :: Parser Int)

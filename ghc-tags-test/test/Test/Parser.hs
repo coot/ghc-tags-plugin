@@ -26,7 +26,7 @@ import qualified GhcTags.ETag as ETag
 import           GhcTags.Stream (tagParserWithWarnings)
 import           GhcTags.Tag
 
-import           Test.Tag.Generators (fixText, genTextNonEmpty)
+import           Test.Tag.Generators (fixText, genTextNonEmpty, makeTagFilePath)
 
 
 tests :: TestTree
@@ -65,7 +65,7 @@ instance Arbitrary ParserTags where
 
 modelCTags :: ParserTags -> [CTag]
 modelCTags (ParserTags tags) =
-  [ Tag (TagName (Text.pack ("tag" ++ name))) NoKind (TagFilePath "A.hs")
+  [ Tag (TagName (Text.pack ("tag" ++ name))) NoKind (makeTagFilePath "A.hs")
         (TagLine line) NoTagDefinition (TagFields [])
   | (name, Positive line) <- tags
   ]
@@ -73,7 +73,7 @@ modelCTags (ParserTags tags) =
 
 modelETags :: ParserTags -> [ETag]
 modelETags (ParserTags tags) =
-  [ Tag (TagName (Text.pack name)) NoKind (TagFilePath "A.hs")
+  [ Tag (TagName (Text.pack name)) NoKind (makeTagFilePath "A.hs")
         (TagLine line) NoTagDefinition NoTagFields
   | (name, Positive line) <- tags
   ]
@@ -252,7 +252,7 @@ etagsBetweenSectionsProp input position invalid = ioProperty $ do
 etagsSectionHeaderProp :: ParserTags -> ParserTags -> ParserTags -> Bool -> Bool -> Property
 etagsSectionHeaderProp before damaged after missingHeader badMarker = ioProperty $ do
   let beforeTags = modelETags before
-      afterTags = [tag { tagFilePath = TagFilePath "B.hs" } | tag <- modelETags after]
+      afterTags = [tag { tagFilePath = makeTagFilePath "B.hs" } | tag <- modelETags after]
       marker = if badMarker then "\x0c damaged\n" else "\x0c\n"
       badHeader = marker <> if missingHeader then mempty else "bad section header\n"
       bytes = encodeETags beforeTags <> badHeader <> encodeETagRows (modelETags damaged)

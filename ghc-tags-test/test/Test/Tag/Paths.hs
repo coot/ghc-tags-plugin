@@ -8,7 +8,8 @@ import           Data.Functor.Identity (Identity (..))
 import           Data.List (groupBy, nub, sortBy)
 import           Data.Text (Text)
 import qualified Data.Text as Text
-import qualified Data.Text.Encoding as Text
+import           System.OsPath (OsPath)
+import qualified System.OsPath as OsPath
 
 import qualified Pipes
 import qualified Pipes.Prelude as Pipes
@@ -20,10 +21,11 @@ import qualified GhcTags.CTag as CTag
 import           GhcTags.Stream (combineTagsStream)
 import           GhcTags.Tag
 
-import           Test.Tag.Generators (genField, genTagKind, shrinkTag')
+import           Test.Tag.Generators (genField, genTagKind, makeTagFilePath, shrinkTag',
+                                      tagFilePathText)
 
 
-type MergeTags = RawFilePath -> [CTag] -> [CTag] -> [CTag]
+type MergeTags = OsPath -> [CTag] -> [CTag] -> [CTag]
 
 
 tests :: TestTree
@@ -99,14 +101,14 @@ propCombineTags merge update@TagUpdate { modulePath, oldTags, newTags } =
       cover 10 (any ((== modulePath) . tagFilePath) oldTags) "replaces existing module" $
       cover 10 (any suffixCollision oldTags) "different file with matching suffix" $
 
-        merge (rawFilePathFromBS $ Text.encodeUtf8 $ getRawFilePath modulePath)
+        merge (getTagFilePath modulePath)
               newTags oldTags
         ===
         modelCombineTags update
   where
     suffixCollision tag =
          tagFilePath tag /= modulePath
-      && getRawFilePath modulePath `Text.isSuffixOf` getRawFilePath (tagFilePath tag)
+      && tagFilePathText modulePath `Text.isSuffixOf` tagFilePathText (tagFilePath tag)
 
 
 genPathComponent :: Gen Text
@@ -152,10 +154,7 @@ hasDistinctEqualKeys =
 
 
 makePath :: Text -> TagFilePath
-makePath = TagFilePath
-         . Text.decodeUtf8 . rawFilePathToBS
-         . normaliseRawFilePath
-         . rawFilePathFromBS . Text.encodeUtf8
+makePath = TagFilePath . OsPath.normalise . getTagFilePath . makeTagFilePath
 
 
 mergeTagsPipe :: MergeTags

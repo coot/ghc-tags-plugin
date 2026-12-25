@@ -70,5 +70,4 @@ benchmark benchmark
                      , pipes
                      , pipes-attoparsec
                      , pipes-bytestring
-                     , text
   ghc-options:         -Wall -rtsopts

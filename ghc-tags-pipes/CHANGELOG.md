@@ -3,6 +3,7 @@
 ## next version
 
 - Drop support for GHC older than 9.6.
+- **Breaking**: paths of modules are `OsPath`s, as in `ghc-tags-core-1.3`.
 
 ## 0.2.0.1 -- 2026-10-23
 
