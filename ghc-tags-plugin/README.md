@@ -522,18 +522,18 @@ Such plugins can:
 
 This plugin only reads & writes to `tags` file (and updates a shared mutable
 state) as of `IO`, and does not
-[modify/](https://github.com/coot/ghc-tags-plugin/blob/master/src/Plugin/GhcTags.hs#L95)
+[modify](https://github.com/coot/ghc-tags-plugin/blob/master/ghc-tags-plugin/lib/Plugin/GhcTags.hs)
 the syntax tree.
 
 ● ghc-tags - standalone program
 -------------------------------
 
 [`ghc-tags-fork`] is a fork of [`ghc-tags-hackage`]. Both provide a standalone
-`ghc-tags` command.  Unlike the `hackage` version [ghc-tags-fork] is using the
+`ghc-tags` command.  Unlike the `hackage` version [`ghc-tags-fork`] is using the
 latest [`ghc-tags-core`] version.
 
 [ghc-issue-20417]: https://gitlab.haskell.org/ghc/ghc/-/issues/20417
 [`ghc-tags-fork`]: https://github.com/coot/ghc-tags
 [`ghc-tags-hackage`]: https://hackage.haskell.org/package/ghc-tags
-[`ghc-tags-core`]: https//hackage.haskell.org/package/ghc-tags-core
+[`ghc-tags-core`]: https://hackage.haskell.org/package/ghc-tags-core
 [`program-options`]: https://cabal.readthedocs.io/en/stable/cabal-project-description-file.html#program-options
