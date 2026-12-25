@@ -12,6 +12,8 @@
   tags files, except on Windows. They were read as Latin-1, and written back in
   UTF-8.
 - Add `filePathFromFastString`.
+- Fix `ghcTagToTag` for paths which are not plain ASCII. It threw an exception if
+  GHC ran in the C locale, or if a path was not valid UTF-8.
 
 ## 1.2.1.0 -- 2026-12-25
 

@@ -51,7 +51,7 @@ pruneTagsFile :: Bool
               -- ^ tags file
               -> IO (Either String Pruned)
 pruneTagsFile etags tagsFile = do
-    tagsDir <- OsPath.takeDirectory <$> OsPath.encodeUtf tagsFile
+    tagsDir <- OsPath.takeDirectory <$> OsPath.encodeFS tagsFile
     content <- BS.readFile tagsFile
     if etags
       then ETag.parseTagsFileRecovering content

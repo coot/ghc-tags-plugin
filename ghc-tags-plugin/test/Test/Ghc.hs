@@ -6,23 +6,27 @@
 
 module Test.Ghc (tests) where
 
+import qualified Data.ByteString as BS
 import qualified Data.ByteString.Char8 as BSC
 import Data.Char (isAlphaNum, isControl, isSpace)
+import Data.Either (isRight)
 import Data.Foldable (toList)
 import Data.List (sort, groupBy, isPrefixOf, isInfixOf, nub)
 import Data.Maybe (fromMaybe, listToMaybe)
 import qualified Data.Text as Text
 import qualified Data.Text.Encoding as Text
+import GHC.Data.FastString (mkFastString)
 import GHC.Hs
 import GHC.Types.Name.Occurrence (occNameString)
 import GHC.Types.Name.Reader (rdrNameOcc)
-import GHC.Types.SrcLoc (GenLocated (..), SrcSpan (..), unLoc, srcSpanStartLine, srcSpanStartCol, srcSpanEndLine, srcSpanEndCol)
+import GHC.Types.SrcLoc (GenLocated (..), SrcSpan (..), mkRealSrcLoc, realSrcLocSpan, unLoc, srcSpanStartLine, srcSpanStartCol, srcSpanEndLine, srcSpanEndCol)
 import qualified GHC.Utils.Outputable as Out
 import Test.Tasty (TestTree, localOption, testGroup)
 import Test.Tasty.QuickCheck
 
 import GhcTags.Ghc
 import GhcTags.Tag
+import GhcTags.Utils (filePathFromBytes)
 import Test.Ghc.Generators
 
 
@@ -43,6 +47,7 @@ tests = testGroup "Ghc"
     , testProperty "a module exports its declarations by exporting itself" reexportsProp
     , testProperty "pattern synonyms and their fields are exported alone or with a type" patSynExportsProp
     , testProperty "foreign imports carry C names and headers" foreignImportsProp
+    , testProperty "tags have the original bytes of source paths, whatever the locale is" sourcePathProp
     ]
 
 instance Arbitrary Filter where
@@ -536,6 +541,30 @@ patSynExportsProp filterBindings patternMatches patSynModule@(ArbPatSynModule qu
        $ cover 30 (any ((ExportedWithType `elem`) . patSynFieldExports) sources) "fields bundled with a type"
        $ cover 30 (any ((NotExported `elem`) . patSynFieldExports) sources) "hidden fields"
        $ actual === expected
+
+
+sourcePathProp :: ArbSourcePath -> Property
+sourcePathProp path =
+    let bytes    = sourcePathBytes path
+        ghcPath  = mkFastString (sourcePathString path)
+        expected = TagFilePath (filePathFromBytes bytes)
+        ghcTag   = GhcTag
+          { gtSrcSpan    = RealSrcSpan (realSrcLocSpan (mkRealSrcLoc ghcPath 1 1)) mempty
+          , gtTag        = BSC.pack "Example"
+          , gtKind       = GtkModule
+          , gtIsExported = True
+          , gtIsLocal    = False
+          , gtFFI        = Nothing
+          , gtHeader     = Nothing
+          }
+        actual   = tagFilePath <$> ghcTagToTag SingCTag dynFlags ghcTag
+    in checkCoverage
+       $ cover 20 (not (isUtf8 bytes)) "not valid UTF-8"
+       $ cover 20 (isUtf8 bytes && BS.any (>= 0x80) bytes) "valid UTF-8, not only ASCII"
+       $ actual === Just expected
+  where
+    isUtf8   = isRight . Text.decodeUtf8'
+    dynFlags = error "ghcTagToTag does not use DynFlags"
 
 
 foreignImportsProp :: ArbForeignModule -> Property
