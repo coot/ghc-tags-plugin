@@ -29,7 +29,7 @@ library
   hs-source-dirs:      lib
   exposed-modules:     GhcTags.Stream
   build-depends:       attoparsec           >=0.13 && <0.15,
-                       base                 >=4.12 && <4.23,
+                       base                 >=4.18 && <4.23,
                        bytestring           >=0.10 && <0.13,
                        mtl                   <2.4,
                        pipes               ^>=4.3,

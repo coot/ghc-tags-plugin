@@ -1,4 +1,3 @@
-{-# LANGUAGE CPP                 #-}
 {-# LANGUAGE DataKinds           #-}
 {-# LANGUAGE LambdaCase          #-}
 {-# LANGUAGE FlexibleContexts    #-}
@@ -17,11 +16,7 @@ module GhcTags.Stream
     , runCombineTagsPipe
     ) where
 
-#if MIN_VERSION_GLASGOW_HASKELL(9,6,0,0)
 import           Control.Monad.State.Strict
-#else
-import           Control.Monad.State.Strict hiding (void)
-#endif
 import           Control.Exception (throwIO)
 import           Data.ByteString (ByteString)
 import           Data.Attoparsec.ByteString (Parser)

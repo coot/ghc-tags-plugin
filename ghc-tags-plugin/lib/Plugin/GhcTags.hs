@@ -1,4 +1,3 @@
-{-# LANGUAGE CPP                 #-}
 {-# LANGUAGE BangPatterns        #-}
 {-# LANGUAGE GADTs               #-}
 {-# LANGUAGE LambdaCase          #-}
@@ -13,11 +12,7 @@ module Plugin.GhcTags ( plugin, Options (..) ) where
 
 import           Control.Exception
 import           Control.Monad (when)
-#if MIN_VERSION_GLASGOW_HASKELL(9,6,0,0)
 import           Control.Monad.State.Strict
-#else
-import           Control.Monad.State.Strict hiding (when, void)
-#endif
 import           Data.ByteString (ByteString)
 import qualified Data.ByteString         as BS
 import qualified Data.ByteString.Char8   as BSC
@@ -35,13 +30,8 @@ import           Data.Either (rights)
 import           Data.Maybe (fromMaybe, mapMaybe)
 import qualified System.Directory as Directory
 import           System.Environment (lookupEnv)
-#if MIN_VERSION_filepath(1,4,100)
 import qualified System.OsPath as OsPath
 import           System.Directory.OsPath
-#else
-import           System.Directory
-import qualified System.FilePath as FilePath
-#endif
 import           System.IO
 import           System.IO.Unsafe (unsafePerformIO)
 
@@ -74,11 +64,7 @@ import           GHC.Types.Meta   ( MetaHook
                                   )
 import           GHC.Driver.Hooks (Hooks (..))
 import           GHC.Unit.Types   (Module, moduleName)
-#if MIN_VERSION_GLASGOW_HASKELL(9,6,0,0)
 import           Language.Haskell.Syntax.Module.Name (moduleNameString)
-#else
-import           GHC.Unit.Module.Name (moduleNameString)
-#endif
 import           GHC.Unit.Module.Location   (ModLocation (..))
 import           GHC.Tc.Types (TcM, tcg_mod)
 import           GHC.Tc.Utils.Monad (getGblEnv)
@@ -109,11 +95,7 @@ import           Plugin.GhcTags.Project (TagsAtRoot (..), resolveTagsFile)
 import qualified Plugin.GhcTags.CTag as CTag
 
 
-#if MIN_VERSION_GLASGOW_HASKELL(9,6,0,0)
 type GhcPsModule = HsModule GhcPs
-#else
-type GhcPsModule = HsModule
-#endif
 
 
 -- | The GhcTags plugin.  It runs for every compiled module, extracts tags from
@@ -192,9 +174,7 @@ ghcTagsParserPlugin options
         Success parsedOptions ->
            liftIO $ withResolvedOptions dynFlags (Just ms_mod) parsedOptions $ \opts@Options
              { filePath = Identity tagsFile, debug } -> do
-#if MIN_VERSION_filepath(1,4,100)
             tagsPath <- OsPath.encodeUtf tagsFile
-#endif
             -- wrap 'IOException's
             handle (\ioerr -> do
                      putDocLn dynFlags
@@ -210,22 +190,14 @@ ghcTagsParserPlugin options
                     mbInSize <-
                       if debug
                         then Just <$> getFileSize
-#if MIN_VERSION_filepath(1,4,100)
                                       tagsPath
-#else
-                                      tagsFile
-#endif
                                       `catch` \(_ :: IOException) -> pure 0
                         else pure Nothing
                     updateTags timings opts moduleSummary hpm_module
                     when debug $ do
                       let Just inSize = mbInSize
                       outSize <- getFileSize
-#if MIN_VERSION_filepath(1,4,100)
                                    tagsPath
-#else
-                                   tagsFile
-#endif
                       when (inSize > outSize)
                         $ liftIO
                         $ putDocLn dynFlags
@@ -314,26 +286,16 @@ updateTags timings opts@Options { etags, stream, filePath = Identity tagsFile, d
     -- the current module.  The results are written to a destination file which
     -- is then renamed to tags file.
     updateCTags_stream = do
-#if MIN_VERSION_filepath(1,4,100)
       tagsPath <- OsPath.encodeUtf tagsFile
-#endif
       tagsFileExists <- doesFileExist
-#if MIN_VERSION_filepath(1,4,100)
                           tagsPath
-#else
-                          tagsFile
-#endif
 
       mbInSize <-
         if debug
           then
             if tagsFileExists
               then Just <$> getFileSize
-#if MIN_VERSION_filepath(1,4,100)
                               tagsPath
-#else
-                              tagsFile
-#endif
                         `catch` \(_ :: IOException) -> pure 0
               else pure (Just 0)
           else pure Nothing
@@ -346,18 +308,10 @@ updateTags timings opts@Options { etags, stream, filePath = Identity tagsFile, d
               | tagsFileExists = withFile tagsFile ReadMode (k . Just)
               | otherwise = k Nothing
         in withInput $ \readHandle -> do
-#if MIN_VERSION_filepath(1,4,100)
           cwd <- getCurrentDirectory
-#else
-          cwd <- rawFilePathFromBS . BSC.pack <$> getCurrentDirectory
-#endif
           -- absolute directory path of the tags file; we need canonical path
           -- (without ".." and ".") to make 'makeRelative' works.
-#if MIN_VERSION_filepath(1,4,100)
           tagsDir <- canonicalizePath (fst $ OsPath.splitFileName tagsPath)
-#else
-          tagsDir <- rawFilePathFromBS . BSC.pack <$> canonicalizePath (fst $ FilePath.splitFileName tagsFile)
-#endif
           case ml_hs_file ms_location of
             Nothing         -> pure False
             Just sourcePath -> do
@@ -451,43 +405,26 @@ updateTags timings opts@Options { etags, stream, filePath = Identity tagsFile, d
     -- update ctags (non streaming)
     --
     updateCTags = do
-#if MIN_VERSION_filepath(1,4,100)
       tagsPath <- OsPath.encodeUtf tagsFile
       tagsFileExists <- doesFileExist tagsPath
-#else
-      tagsFileExists <- doesFileExist tagsFile
-#endif
 
       mbInSize <-
         if debug
           then
             if tagsFileExists
               then
-#if MIN_VERSION_filepath(1,4,100)
                    Just <$> getFileSize tagsPath
                         `catch` \(_ :: IOException) -> pure 0
-#else
-                   Just <$> getFileSize tagsFile
-                        `catch` \(_ :: IOException) -> pure 0
-#endif
               else pure (Just 0)
           else pure Nothing
       !tagsContent <- timed timings ReadTags $ if tagsFileExists
                         then BS.readFile tagsFile
                         else return mempty
       withAtomicFile tagsFile $ \writeHandle -> do
-#if MIN_VERSION_filepath(1,4,100)
         cwd <- getCurrentDirectory
-#else
-        cwd <- rawFilePathFromBS . BSC.pack <$> getCurrentDirectory
-#endif
         -- absolute directory path of the tags file; we need canonical path
         -- (without ".." and ".") to make 'makeRelative' works.
-#if MIN_VERSION_filepath(1,4,100)
         tagsDir <- canonicalizePath (fst $ OsPath.splitFileName tagsPath)
-#else
-        tagsDir <- rawFilePathFromBS . BSC.pack <$> canonicalizePath (fst $ FilePath.splitFileName tagsFile)
-#endif
         case ml_hs_file ms_location of
           Nothing         -> pure False
           Just sourcePath -> do
@@ -563,43 +500,26 @@ updateTags timings opts@Options { etags, stream, filePath = Identity tagsFile, d
     -- update etags file
     --
     updateETags = do
-#if MIN_VERSION_filepath(1,4,100)
       tagsPath <- OsPath.encodeUtf tagsFile
       tagsFileExists <- doesFileExist tagsPath
-#else
-      tagsFileExists <- doesFileExist tagsFile
-#endif
 
       mbInSize <-
         if debug
           then
             if tagsFileExists
               then
-#if MIN_VERSION_filepath(1,4,100)
                    Just <$> getFileSize tagsPath
                         `catch` \(_ :: IOException) -> pure 0
-#else
-                   Just <$> getFileSize tagsFile
-                        `catch` \(_ :: IOException) -> pure 0
-#endif
               else pure (Just 0)
           else pure Nothing
       !tagsContent <- timed timings ReadTags $ if tagsFileExists
                         then BS.readFile tagsFile
                         else return mempty
       withAtomicFile tagsFile $ \writeHandle -> do
-#if MIN_VERSION_filepath(1,4,100)
           cwd <- getCurrentDirectory
-#else
-          cwd <- rawFilePathFromBS . BSC.pack <$> getCurrentDirectory
-#endif
           -- absolute directory path of the tags file; we need canonical path
           -- (without ".." and ".") to make 'makeRelative' works.
-#if MIN_VERSION_filepath(1,4,100)
           tagsDir <- canonicalizePath (fst $ OsPath.splitFileName tagsPath)
-#else
-          tagsDir <- rawFilePathFromBS . BSC.pack <$> canonicalizePath (fst $ FilePath.splitFileName tagsFile)
-#endif
 
           case ml_hs_file ms_location of
             Nothing         -> pure False
@@ -738,17 +658,9 @@ ghcTagsMetaHook options dynFlags request expr =
                                (displayException ioerr))
                      throwIO (GhcTagsDynFlagsPluginIOException ioerr)) $
             withUpdateTimings opts dynFlags mod_ "template-haskell" $ \timings -> do
-#if MIN_VERSION_filepath(1,4,100)
             cwd <- getCurrentDirectory
-#else
-            cwd <- rawFilePathFromBS . BSC.pack <$> getCurrentDirectory
-#endif
-#if MIN_VERSION_filepath(1,4,100)
             tagsPath <- OsPath.encodeUtf tagsFile
             tagsDir <- canonicalizePath (fst $ OsPath.splitFileName tagsPath)
-#else
-            tagsDir <- rawFilePathFromBS . BSC.pack <$> canonicalizePath (fst $ FilePath.splitFileName tagsFile)
-#endif
             tagsContent <- timed timings ReadTags $ BSC.readFile tagsFile
             let newTags :: SingTagKind tk -> [Tag tk]
                 newTags sing = qualifyTags opts mod_
