@@ -24,11 +24,11 @@ import GhcTags.Check
 
 tests :: TestTree
 tests = testGroup "Check"
-  [ testProperty "duplicate declarations match grouped locations" duplicatesProp
-  , testProperty "comparison matches list multiset difference" comparisonProp
-  , testProperty "source line count matches splitting into lines" sourceLinesProp
-  , testProperty "source diagnostics match the generated files" sourceChecksProp
-  , testProperty "source paths are relative to each tags file" relativePathsProp
+  [ testProperty "duplicate declarations match grouped locations" prop_duplicates
+  , testProperty "comparison matches list multiset difference" prop_comparison
+  , testProperty "source line count matches splitting into lines" prop_sourceLines
+  , testProperty "source diagnostics match the generated files" prop_sourceChecks
+  , testProperty "source paths are relative to each tags file" prop_relativePaths
   ]
 
 
@@ -78,15 +78,15 @@ modelDeclarations =
       (\line -> Declaration sourcePath line sourceName) <$> sourceLine
 
 
-duplicatesProp :: Locations -> Property
-duplicatesProp (Locations tags) =
+prop_duplicates :: Locations -> Property
+prop_duplicates (Locations tags) =
     let groups = group $ sort $ modelDeclarations tags
         expected = [(location, length locations) | locations@(location : _ : _) <- groups]
     in Map.toAscList (duplicateDeclarations tags) === expected
 
 
-comparisonProp :: Locations -> Locations -> Property
-comparisonProp (Locations left) (Locations right) =
+prop_comparison :: Locations -> Locations -> Property
+prop_comparison (Locations left) (Locations right) =
     let a = modelDeclarations left
         b = modelDeclarations right
         expected = (sort $ a \\ b, sort $ b \\ a)
@@ -108,8 +108,8 @@ instance Arbitrary Contents where
     shrink (Contents bytes) = map Contents $ shrink bytes
 
 
-sourceLinesProp :: Contents -> Property
-sourceLinesProp (Contents bytes) = countSourceLines bytes === length (BSC.lines bytes)
+prop_sourceLines :: Contents -> Property
+prop_sourceLines (Contents bytes) = countSourceLines bytes === length (BSC.lines bytes)
 
 
 data SourceFile = MissingFile | ReadableFile BS.ByteString | SourceDirectory
@@ -142,8 +142,8 @@ instance Arbitrary SourceExample where
       ++ [SourceExample sourceFiles smaller | smaller <- shrink sourceTags]
 
 
-sourceChecksProp :: SourceExample -> Property
-sourceChecksProp SourceExample {sourceFiles, sourceTags = Locations tags} = ioProperty $
+prop_sourceChecks :: SourceExample -> Property
+prop_sourceChecks SourceExample {sourceFiles, sourceTags = Locations tags} = ioProperty $
     withSystemTempDirectory "gtp-check-sources" $ \root -> do
       forM_ (Map.toList sourceFiles) $ \(path, contents) ->
         case contents of
@@ -182,8 +182,8 @@ instance Arbitrary PathExample where
         segment = elements ["a", "b", "directory with spaces"]
 
 
-relativePathsProp :: PathExample -> Property
-relativePathsProp (PathExample sourceDir tagsDir) = ioProperty $
+prop_relativePaths :: PathExample -> Property
+prop_relativePaths (PathExample sourceDir tagsDir) = ioProperty $
     withSystemTempDirectory "gtp-check-paths" $ \root -> do
       let source = root </> sourceDir </> "A.hs"
           output = root </> tagsDir

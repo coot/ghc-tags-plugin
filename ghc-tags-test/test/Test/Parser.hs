@@ -31,21 +31,21 @@ import           Test.Tag.Generators (fixText, genTextNonEmpty, makeTagFilePath)
 
 tests :: TestTree
 tests = testGroup "Whole-file parsing"
-  [ testProperty "ctags round trip" ctagsRoundTripProp
-  , testProperty "etags round trip" etagsRoundTripProp
-  , testProperty "streaming ctags round trip across chunks" streamRoundTripProp
-  , testProperty "ctags recovery supports all line endings across chunks" ctagsLineEndingsProp
-  , testProperty "etags recovery supports all line endings" etagsLineEndingsProp
-  , testProperty "text which is not valid UTF-8 is read as Latin-1" latin1Prop
-  , testProperty "ctags recover after malformed lines" ctagsMalformedProp
-  , testProperty "ctags recover after malformed headers" ctagsMalformedHeaderProp
-  , testProperty "etags recover within damaged sections" etagsMalformedProp
-  , testProperty "etags recover between sections" etagsBetweenSectionsProp
-  , testProperty "etags recover after damaged section headers" etagsSectionHeaderProp
-  , testProperty "streaming ctags recover across chunks" streamMalformedProp
-  , testProperty "ctags recover before a truncated final tag" ctagsTruncatedProp
-  , testProperty "etags recover before a truncated final tag" etagsTruncatedProp
-  , testProperty "streaming ctags recover before a truncated final tag" streamTruncatedProp
+  [ testProperty "ctags round trip" prop_ctagsRoundTrip
+  , testProperty "etags round trip" prop_etagsRoundTrip
+  , testProperty "streaming ctags round trip across chunks" prop_streamRoundTrip
+  , testProperty "ctags recovery supports all line endings across chunks" prop_ctagsLineEndings
+  , testProperty "etags recovery supports all line endings" prop_etagsLineEndings
+  , testProperty "text which is not valid UTF-8 is read as Latin-1" prop_latin1
+  , testProperty "ctags recover after malformed lines" prop_ctagsMalformed
+  , testProperty "ctags recover after malformed headers" prop_ctagsMalformedHeader
+  , testProperty "etags recover within damaged sections" prop_etagsMalformed
+  , testProperty "etags recover between sections" prop_etagsBetweenSections
+  , testProperty "etags recover after damaged section headers" prop_etagsSectionHeader
+  , testProperty "streaming ctags recover across chunks" prop_streamMalformed
+  , testProperty "ctags recover before a truncated final tag" prop_ctagsTruncated
+  , testProperty "etags recover before a truncated final tag" prop_etagsTruncated
+  , testProperty "streaming ctags recover before a truncated final tag" prop_streamTruncated
   ]
 
 
@@ -87,8 +87,8 @@ encodeETags :: [ETag] -> ByteString
 encodeETags = BL.toStrict . BB.toLazyByteString . ETag.formatTagsFile
 
 
-ctagsRoundTripProp :: ParserTags -> Property
-ctagsRoundTripProp input = ioProperty $ do
+prop_ctagsRoundTrip :: ParserTags -> Property
+prop_ctagsRoundTrip input = ioProperty $ do
   let tags = modelCTags input
       bytes = encodeCTags tags
   parsed <- CTag.parseTagsFile bytes
@@ -101,8 +101,8 @@ ctagsRoundTripProp input = ioProperty $ do
     ]
 
 
-etagsRoundTripProp :: ParserTags -> Property
-etagsRoundTripProp input = ioProperty $ do
+prop_etagsRoundTrip :: ParserTags -> Property
+prop_etagsRoundTrip input = ioProperty $ do
   let tags = modelETags input
       bytes = encodeETags tags
   parsed <- ETag.parseTagsFile bytes
@@ -115,8 +115,8 @@ etagsRoundTripProp input = ioProperty $ do
     ]
 
 
-streamRoundTripProp :: ParserTags -> Positive Int -> Property
-streamRoundTripProp input chunkSize = ioProperty $ do
+prop_streamRoundTrip :: ParserTags -> Positive Int -> Property
+prop_streamRoundTrip input chunkSize = ioProperty $ do
   let tags = modelCTags input
       headers = BL.toStrict $ BB.toLazyByteString $
         CTag.formatHeader (CTag.Header CTag.FileFormat Nothing 2 "extended format")
@@ -124,8 +124,8 @@ streamRoundTripProp input chunkSize = ioProperty $ do
   pure $ result === ([], tags)
 
 
-ctagsLineEndingsProp :: ParserTags -> NonNegative Int -> Positive Int -> Property
-ctagsLineEndingsProp input (NonNegative ending) chunkSize = ioProperty $ do
+prop_ctagsLineEndings :: ParserTags -> NonNegative Int -> Positive Int -> Property
+prop_ctagsLineEndings input (NonNegative ending) chunkSize = ioProperty $ do
   let eol = ["\n", "\r", "\r\n"] !! (ending `mod` 3)
       convert = BS.intercalate eol . BS.split 10 . BS.filter (/= 13)
       ctags = modelCTags input
@@ -138,8 +138,8 @@ ctagsLineEndingsProp input (NonNegative ending) chunkSize = ioProperty $ do
     ]
 
 
-etagsLineEndingsProp :: ParserTags -> NonNegative Int -> Property
-etagsLineEndingsProp input (NonNegative ending) = ioProperty $ do
+prop_etagsLineEndings :: ParserTags -> NonNegative Int -> Property
+prop_etagsLineEndings input (NonNegative ending) = ioProperty $ do
   let eol = ["\n", "\r", "\r\n"] !! (ending `mod` 3)
       convert = BS.intercalate eol . BS.split 10 . BS.filter (/= 13)
       etags = modelETags input
@@ -149,8 +149,8 @@ etagsLineEndingsProp input (NonNegative ending) = ioProperty $ do
 
 -- Source files can have other encodings than UTF-8; `ctags` and `etags` copy
 -- lines of them.
-latin1Prop :: ParserTags -> Property
-latin1Prop (ParserTags tags) = ioProperty $ do
+prop_latin1 :: ParserTags -> Property
+prop_latin1 (ParserTags tags) = ioProperty $ do
   let input = ParserTags [(concatMap toLatin1 name, line) | (name, line) <- tags]
       ctags = map Right (modelCTags input)
       etags = modelETags input
@@ -199,8 +199,8 @@ encodeMalformedLine (MalformedLine bytes parts) =
     <> BS.concat (take parts ["\tA.hs", "\t"]) <> "\n"
 
 
-ctagsMalformedProp :: ParserTags -> NonNegative Int -> MalformedLine -> Property
-ctagsMalformedProp input position invalid = ioProperty $ do
+prop_ctagsMalformed :: ParserTags -> NonNegative Int -> MalformedLine -> Property
+prop_ctagsMalformed input position invalid = ioProperty $ do
   let bytes = damagedFile encodeCTags (modelCTags input) position invalid
   parsed <- CTag.parseTagsFileRecovering bytes
   pure $ counterexample (show bytes) $
@@ -208,8 +208,8 @@ ctagsMalformedProp input position invalid = ioProperty $ do
       === Right (1, map Right (modelCTags input))
 
 
-ctagsMalformedHeaderProp :: ParserTags -> NonNegative Int -> Bool -> Positive Int -> Property
-ctagsMalformedHeaderProp input position missingValue chunkSize = ioProperty $ do
+prop_ctagsMalformedHeader :: ParserTags -> NonNegative Int -> Bool -> Positive Int -> Property
+prop_ctagsMalformedHeader input position missingValue chunkSize = ioProperty $ do
   let tags = modelCTags input
       -- The version of the format has to be a number.
       badHeader = "!_TAG_FILE_FORMAT" <> if missingValue then "\n" else "\tunknown\t//\n"
@@ -223,8 +223,8 @@ ctagsMalformedHeaderProp input position missingValue chunkSize = ioProperty $ do
     ]
 
 
-etagsMalformedProp :: ParserTags -> NonNegative Int -> MalformedLine -> Property
-etagsMalformedProp input position invalid = ioProperty $ do
+prop_etagsMalformed :: ParserTags -> NonNegative Int -> MalformedLine -> Property
+prop_etagsMalformed input position invalid = ioProperty $ do
   let tags = modelETags input
       -- Keep one section header, and insert damage among that section's rows.
       (marker, rest) = BS.break (== 10) (encodeETags tags)
@@ -240,8 +240,8 @@ encodeETagRows :: [ETag] -> ByteString
 encodeETagRows = BL.toStrict . BB.toLazyByteString . ETag.builder . foldMap ETag.formatTag
 
 
-etagsBetweenSectionsProp :: ParserTags -> NonNegative Int -> MalformedLine -> Property
-etagsBetweenSectionsProp input position invalid = ioProperty $ do
+prop_etagsBetweenSections :: ParserTags -> NonNegative Int -> MalformedLine -> Property
+prop_etagsBetweenSections input position invalid = ioProperty $ do
   let tags = modelETags input
       bytes = damagedFile encodeETags tags position invalid
   parsed <- ETag.parseTagsFileRecovering bytes
@@ -249,8 +249,8 @@ etagsBetweenSectionsProp input position invalid = ioProperty $ do
     fmap (\(warnings, recovered) -> (length warnings, recovered)) parsed === Right (1, tags)
 
 
-etagsSectionHeaderProp :: ParserTags -> ParserTags -> ParserTags -> Bool -> Bool -> Property
-etagsSectionHeaderProp before damaged after missingHeader badMarker = ioProperty $ do
+prop_etagsSectionHeader :: ParserTags -> ParserTags -> ParserTags -> Bool -> Bool -> Property
+prop_etagsSectionHeader before damaged after missingHeader badMarker = ioProperty $ do
   let beforeTags = modelETags before
       afterTags = [tag { tagFilePath = makeTagFilePath "B.hs" } | tag <- modelETags after]
       marker = if badMarker then "\x0c damaged\n" else "\x0c\n"
@@ -263,15 +263,15 @@ etagsSectionHeaderProp before damaged after missingHeader badMarker = ioProperty
       === Right (True, beforeTags ++ afterTags)
 
 
-streamMalformedProp :: ParserTags -> NonNegative Int -> Positive Int -> MalformedLine -> Property
-streamMalformedProp input position chunkSize invalid = ioProperty $ do
+prop_streamMalformed :: ParserTags -> NonNegative Int -> Positive Int -> MalformedLine -> Property
+prop_streamMalformed input position chunkSize invalid = ioProperty $ do
   let bytes = damagedFile encodeCTags (modelCTags input) position invalid
   (warnings, tags) <- parseStream chunkSize bytes
   pure $ counterexample (show bytes) $ (length warnings, tags) === (1, modelCTags input)
 
 
-ctagsTruncatedProp :: ParserTags -> Property
-ctagsTruncatedProp input = ioProperty $ do
+prop_ctagsTruncated :: ParserTags -> Property
+prop_ctagsTruncated input = ioProperty $ do
   let tags = modelCTags (nonEmptyTags input)
       -- Drop 2 bytes so the last tag is truncated on both LF and CRLF
       -- platforms: on LF this removes '\n' + one content byte; on CRLF it
@@ -284,8 +284,8 @@ ctagsTruncatedProp input = ioProperty $ do
     === Right (1, map Right (init tags))
 
 
-etagsTruncatedProp :: ParserTags -> Property
-etagsTruncatedProp input = ioProperty $ do
+prop_etagsTruncated :: ParserTags -> Property
+prop_etagsTruncated input = ioProperty $ do
   let tags = modelETags (nonEmptyTags input)
       bytes = BS.init $ encodeETags tags
   parsed <- ETag.parseTagsFileRecovering bytes
@@ -293,8 +293,8 @@ etagsTruncatedProp input = ioProperty $ do
     === Right (1, init tags)
 
 
-streamTruncatedProp :: ParserTags -> Positive Int -> Property
-streamTruncatedProp input chunkSize = ioProperty $ do
+prop_streamTruncated :: ParserTags -> Positive Int -> Property
+prop_streamTruncated input chunkSize = ioProperty $ do
   let tags = modelCTags (nonEmptyTags input)
       bytes = BS.dropEnd 2 (encodeCTags tags)
   (warnings, recovered) <- parseStream chunkSize bytes

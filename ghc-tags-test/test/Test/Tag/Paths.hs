@@ -30,8 +30,8 @@ type MergeTags = OsPath -> [CTag] -> [CTag] -> [CTag]
 
 tests :: TestTree
 tests = testGroup "Tag file identity"
-    [ testProperty "non-streaming matches model" (propCombineTags (combineTags CTag.compareTags))
-    , testProperty "streaming matches model" (propCombineTags mergeTagsPipe)
+    [ testProperty "non-streaming matches model" (prop_combineTags (combineTags CTag.compareTags))
+    , testProperty "streaming matches model" (prop_combineTags mergeTagsPipe)
     ]
 
 
@@ -90,8 +90,8 @@ modelCombineTags TagUpdate { modulePath, oldTags, newTags } =
       | otherwise                                 = group
 
 
-propCombineTags :: MergeTags -> TagUpdate -> Property
-propCombineTags merge update@TagUpdate { modulePath, oldTags, newTags } =
+prop_combineTags :: MergeTags -> TagUpdate -> Property
+prop_combineTags merge update@TagUpdate { modulePath, oldTags, newTags } =
     checkCoverage $
       cover 10 (null oldTags) "empty old tags" $
       cover 10 (null newTags) "empty new tags" $

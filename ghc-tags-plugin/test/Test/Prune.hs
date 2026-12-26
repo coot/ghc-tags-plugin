@@ -26,7 +26,7 @@ import           Plugin.GhcTags.Prune
 
 tests :: TestTree
 tests = testGroup "Prune"
-    [ testProperty "removes exactly the tags of missing files" pruneProp
+    [ testProperty "removes exactly the tags of missing files" prop_prune
     ]
 
 
@@ -97,8 +97,8 @@ formatProject format (Project files) =
       ]
 
 
-pruneProp :: Format -> Project -> Property
-pruneProp format project@(Project files) =
+prop_prune :: Format -> Project -> Property
+prop_prune format project@(Project files) =
     checkCoverage
     $ cover 4 (Map.null missing) "nothing to prune"
     $ cover 30 (not (Map.null missing) && not (Map.null present)) "some files missing"

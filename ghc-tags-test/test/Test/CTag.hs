@@ -28,22 +28,22 @@ import           Test.Tag.Generators
 tests :: TestTree
 tests = testGroup "CTag"
   [ testGroup "CTag ByteString codec"
-    [ testProperty "parseTag . formatTag" roundTripCTagProp
-    , testProperty "the separator after an address is optional" optionalSeparatorProp
-    , testProperty "parseHeader . formatHeader" roundTripHeaderProp
-    , testProperty "headers can have any comment or none" headerCommentProp
-    , testProperty "formatting preserves comparison" roundTripOrderingProp
+    [ testProperty "parseTag . formatTag" prop_roundTripCTag
+    , testProperty "the separator after an address is optional" prop_optionalSeparator
+    , testProperty "parseHeader . formatHeader" prop_roundTripHeader
+    , testProperty "headers can have any comment or none" prop_headerComment
+    , testProperty "formatting preserves comparison" prop_roundTripOrdering
     ]
   , testGroup "TagKind to Char converstion"
-    [ testProperty "tagKindToChar . charToTagKind" tagKindCharToCharProp
-    , testProperty "charToTagKind . tagKindToChar" tagKindTagKindToTagKindProp
+    [ testProperty "tagKindToChar . charToTagKind" prop_tagKindCharToChar
+    , testProperty "charToTagKind . tagKindToChar" prop_tagKindTagKindToTagKind
     ]
-  , testProperty "same-location signature filtering matches model" filterSameLocationSignaturesProp
-  , testProperty "qualified names preserve declarations and metadata" qualifiedCTagsProp
+  , testProperty "same-location signature filtering matches model" prop_filterSameLocationSignatures
+  , testProperty "qualified names preserve declarations and metadata" prop_qualifiedCTags
   ]
 
-qualifiedCTagsProp :: ArbModuleName -> [ArbCTag] -> Property
-qualifiedCTagsProp (ArbModuleName moduleName) input =
+prop_qualifiedCTags :: ArbModuleName -> [ArbCTag] -> Property
+prop_qualifiedCTags (ArbModuleName moduleName) input =
     let tags = map getArbCTag input
         expected = concat
           [ if tagKind tag `elem` [TkModule, TkRule, TkPatternMatch] then [tag]
@@ -68,7 +68,7 @@ instance Arbitrary ArbCTag where
           Tag
       <$> (TagName <$> genTextNonEmpty)
       <*> genTagKind SingCTag
-      -- the 'roundTripProp' property holds only for normalised paths
+      -- the 'prop_roundTripCTag' property holds only for normalised paths
       <*> genTagFilePath -- TODO normalise
       <*> frequency
             [ (2, TagLine . getPositive <$> arbitrary)
@@ -107,8 +107,8 @@ fixCTagOrderingExample (CTagOrderingExample a b) =
     CTagOrderingExample a b { tagName = tagName a, tagFilePath = tagFilePath a }
 
 
-roundTripOrderingProp :: CTagOrderingExample -> Property
-roundTripOrderingProp (CTagOrderingExample a b) =
+prop_roundTripOrdering :: CTagOrderingExample -> Property
+prop_roundTripOrdering (CTagOrderingExample a b) =
     let bytes = BL.toStrict . BB.toLazyByteString $
           CTag.formatTag a <> CTag.formatTag b
         parsed = AChar.parseOnly
@@ -163,8 +163,8 @@ instance Arbitrary SignatureExample where
       ]
 
 
-filterSameLocationSignaturesProp :: SignatureExample -> Property
-filterSameLocationSignaturesProp SignatureExample {signatureInput} =
+prop_filterSameLocationSignatures :: SignatureExample -> Property
+prop_filterSameLocationSignatures SignatureExample {signatureInput} =
     let -- Independent model: inspect the entire input for a matching signature,
         -- without relying on sorted groups or adjacency.
         isRedundant tag =
@@ -178,8 +178,8 @@ filterSameLocationSignaturesProp SignatureExample {signatureInput} =
     in filterSameLocationTags signatureInput === expected
 
 
-roundTripCTagProp :: ArbCTag -> Property
-roundTripCTagProp (ArbCTag tag) =
+prop_roundTripCTag :: ArbCTag -> Property
+prop_roundTripCTag (ArbCTag tag) =
     let bs   = BL.toStrict
              . BB.toLazyByteString
              . CTag.formatTag
@@ -207,8 +207,8 @@ projectTag t@Tag {tagFilePath = TagFilePath path, tagAddr} =
 
 -- | Lines without a kind and fields don't need the @;"@ separator, e.g. @ctags@
 -- on macOS does not write it.
-optionalSeparatorProp :: ArbCTag -> Property
-optionalSeparatorProp (ArbCTag tag@Tag {tagName, tagFilePath, tagAddr}) =
+prop_optionalSeparator :: ArbCTag -> Property
+prop_optionalSeparator (ArbCTag tag@Tag {tagName, tagFilePath, tagAddr}) =
     conjoin
       [ counterexample (show line) $
           AChar.parseOnly (CTag.parseTag <* AChar.endOfInput) (Text.encodeUtf8 line)
@@ -336,8 +336,8 @@ projectHeader (CTag.Header CTag.FileEncoding language _ comment) =
 projectHeader h = h
 
 
-roundTripHeaderProp :: ArbHeader -> Property
-roundTripHeaderProp (ArbHeader h) =
+prop_roundTripHeader :: ArbHeader -> Property
+prop_roundTripHeader (ArbHeader h) =
     let bs = BL.toStrict
            . BB.toLazyByteString
            . CTag.formatHeader
@@ -355,8 +355,8 @@ roundTripHeaderProp (ArbHeader h) =
 
 -- | Some tools omit the comment, e.g. @hasktags@, or don't put it between
 -- slashes, which is only allowed in the standard form of headers: @!_TAG_@.
-headerCommentProp :: ArbHeader -> Property
-headerCommentProp (ArbHeader h) =
+prop_headerComment :: ArbHeader -> Property
+prop_headerComment (ArbHeader h) =
     conjoin
       [ counterexample (show line) $
           AChar.parseOnly (CTag.parseHeader <* AChar.endOfInput) line
@@ -375,8 +375,8 @@ headerCommentProp (ArbHeader h) =
 --
 --
 
-tagKindCharToCharProp :: Char -> Bool
-tagKindCharToCharProp c = Just c == CTag.tagKindToChar (CTag.charToTagKind c)
+prop_tagKindCharToChar :: Char -> Bool
+prop_tagKindCharToChar c = Just c == CTag.tagKindToChar (CTag.charToTagKind c)
 
 newtype ArbCTagKind = ArbCTagKind { getArbCTagKind :: TagKind }
   deriving Show
@@ -385,8 +385,8 @@ instance Arbitrary ArbCTagKind where
     arbitrary = ArbCTagKind <$> genTagKind SingCTag
 
 
-tagKindTagKindToTagKindProp :: ArbCTagKind -> Property
-tagKindTagKindToTagKindProp (ArbCTagKind tk) =
+prop_tagKindTagKindToTagKind :: ArbCTagKind -> Property
+prop_tagKindTagKindToTagKind (ArbCTagKind tk) =
       (case tk of
         NoKind -> Nothing
         _      -> Just tk)

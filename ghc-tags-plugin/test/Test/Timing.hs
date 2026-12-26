@@ -13,14 +13,14 @@ import Plugin.GhcTags.Timing
 
 tests :: TestTree
 tests = testGroup "Timing"
-    [ testProperty "stream phases exclude upstream and downstream work" streamTimingProp
-    , testProperty "lock wait excludes the action and release" lockTimingProp
-    , testProperty "disabled timing preserves laziness and avoids the clock" disabledTimingProp
+    [ testProperty "stream phases exclude upstream and downstream work" prop_streamTiming
+    , testProperty "lock wait excludes the action and release" prop_lockTiming
+    , testProperty "disabled timing preserves laziness and avoids the clock" prop_disabledTiming
     ]
 
 
-streamTimingProp :: [(Word16, Word16, Word16, Word16)] -> Property
-streamTimingProp steps = ioProperty $ do
+prop_streamTiming :: [(Word16, Word16, Word16, Word16)] -> Property
+prop_streamTiming steps = ioProperty $ do
     clock <- newIORef 0
     report <- newIORef Nothing
     emitted <- newIORef []
@@ -46,8 +46,8 @@ streamTimingProp steps = ioProperty $ do
     pure $ (actual, values) === (Just expected, steps)
 
 
-lockTimingProp :: Word16 -> Word16 -> Word16 -> Property
-lockTimingProp waitTime actionTime releaseTime = ioProperty $ do
+prop_lockTiming :: Word16 -> Word16 -> Word16 -> Property
+prop_lockTiming waitTime actionTime releaseTime = ioProperty $ do
     clock <- newIORef 0
     report <- newIORef Nothing
     let advance amount = modifyIORef' clock (+ fromIntegral amount)
@@ -61,8 +61,8 @@ lockTimingProp waitTime actionTime releaseTime = ioProperty $ do
     pure $ actual === Just expected
 
 
-disabledTimingProp :: [Int] -> Property
-disabledTimingProp values = ioProperty $ do
+prop_disabledTiming :: [Int] -> Property
+prop_disabledTiming values = ioProperty $ do
     calls <- newIORef (0 :: Int)
     let forbidden = error "disabled timing used the clock or reported timings"
     result <- withTimingsUsing (forbidden :: IO Word64) False (const forbidden) $ \timings ->

@@ -18,7 +18,7 @@ import Plugin.GhcTags.Project
 
 tests :: TestTree
 tests = testGroup "ProjectFile"
-    [ testProperty "project-relative tags path matches model" resolutionProp ]
+    [ testProperty "project-relative tags path matches model" prop_resolution ]
 
 
 data ProjectConfig = CabalProject
@@ -84,8 +84,8 @@ instance Arbitrary ProjectLayout where
          | stackOverride' <- shrink stackOverride ]
 
 
-resolutionProp :: ProjectLayout -> Property
-resolutionProp ProjectLayout {levels = NonEmpty entries, absoluteOutput, stackOverride, relativeOutput} =
+prop_resolution :: ProjectLayout -> Property
+prop_resolution ProjectLayout {levels = NonEmpty entries, absoluteOutput, stackOverride, relativeOutput} =
     ioProperty $ withTestDirectory $ \root -> do
       let components = ["level" ++ show n | n <- [0 .. length entries - 1]]
           directories = drop 1 $ scanl' (</>) root components
