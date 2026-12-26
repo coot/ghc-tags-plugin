@@ -96,7 +96,7 @@ executable gtp-check
                      , ghc-tags-plugin
 
 
-test-suite tests
+test-suite gtp-tests
   import:              warnings
   type:                exitcode-stdio-1.0
   hs-source-dirs:      test lib app

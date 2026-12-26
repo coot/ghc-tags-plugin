@@ -187,7 +187,7 @@ jobs:
       run: cabal --builddir="$CABAL_BUILDDIR" build all
 
     - name: ghc-tags-plugin [tests]
-      run: cabal --builddir="$CABAL_BUILDDIR" run ghc-tags-plugin:test:tests
+      run: cabal --builddir="$CABAL_BUILDDIR" run ghc-tags-plugin:gtp-tests
 
     - name: ghc-tags-test [test]
       run: cabal --builddir="$CABAL_BUILDDIR" run ghc-tags-test:test
