@@ -23,8 +23,7 @@ import           Data.Set (Set)
 import qualified Data.Set as Set
 import qualified Data.Text as Text
 import           Data.Functor.Identity (Identity (..))
-import           Data.IORef (IORef, atomicModifyIORef', modifyIORef', newIORef,
-                             readIORef)
+import           Data.IORef (IORef, atomicModifyIORef', newIORef)
 import           Data.List (sortBy)
 import           Data.Either (rights)
 import           Data.Maybe (fromMaybe, mapMaybe)
@@ -299,14 +298,14 @@ updateTags timings opts@Options { etags, stream, filePath = Identity tagsFile, d
               else pure (Just 0)
           else pure Nothing
 
-      withAtomicFile tagsFile $ \writeHandle ->
-        handle (\(err :: ParsingError) -> do
-          printMessageDoc dynFlags ParserException (Just ms_mod) (displayException err)
-          pure False) $
-        let withInput k
-              | tagsFileExists = withFile tagsFile ReadMode (k . Just)
-              | otherwise = k Nothing
-        in withInput $ \readHandle -> do
+      withAtomicFile tagsFile $ \writeHandle -> do
+        let withInput :: (Maybe Handle -> IO r) -> IO r
+            withInput k
+              | tagsFileExists
+              = withFile tagsFile ReadMode (k . Just)
+              | otherwise
+              = k Nothing
+        withInput $ \readHandle -> do
           cwd <- getCurrentDirectory
           -- absolute directory path of the tags file; we need canonical path
           -- (without ".." and ".") to make 'makeRelative' works.
@@ -314,8 +313,6 @@ updateTags timings opts@Options { etags, stream, filePath = Identity tagsFile, d
           case ml_hs_file ms_location of
             Nothing         -> pure False
             Just sourcePath -> do
-              parsedCount <- newIORef (0 :: Int)
-
               let modulePath = getModulePath cwd tagsDir sourcePath lmodule
 
                   -- Used to handle exceptions of 'IO' actions.  'Pipes.Safe.catchP'
@@ -334,60 +331,57 @@ updateTags timings opts@Options { etags, stream, filePath = Identity tagsFile, d
                                   (Pipes.BS.fromHandle inputHandle)
                     Nothing -> pure ()
 
-                  parsed :: Pipes.Producer CTag IO ()
-                  parsed = timedProducer timings ParseTags
-                         $ Pipes.for
-                             (tagParserWithWarnings
-                               (printMessageDoc dynFlags ParseWarning (Just ms_mod))
-                               (either (const Nothing) Just <$> CTag.parseTagLine)
-                               producer)
-                             (\tag -> Pipes.lift (modifyIORef' parsedCount succ) >> Pipes.yield tag)
+                  -- tags found in this module
+                  moduleTags :: [CTag]
+                  moduleTags
+                    = map (fixTagFilePath cwd tagsDir)
+                                           -- fix file names
+                    . prepareTagsWithOptions opts CTag.compareTags
+                                           -- filter and sort
+                    . qualifyTags opts ms_mod
+                    . mapMaybe (ghcTagToTag SingCTag dynFlags)
+                                           -- translate 'GhcTag' to 'Tag'
+                    . selectGhcTags opts
+                    . getGhcTags (filterOption opts) (patternMatches opts) (derivedInstances opts)
+                                           -- generate 'GhcTag's
+                    $ lmodule
 
-                  pipe :: [CTag] -> Pipes.Effect IO ()
-                  pipe newTags = Pipes.for
-                    (timedProducer timings MergeTags $ combineTagsStream CTag.compareTags modulePath newTags parsed)
-                    (Pipes.lift . writeTag)
+                  -- most lines are copied, parsing is a part of merging
+                  pipe :: Pipes.Effect IO ()
+                  pipe =
+                    Pipes.for
+                      (timedProducer timings MergeTags $
+                        combineCTagsStream
+                          (printMessageDoc dynFlags ParseWarning (Just ms_mod))
+                          modulePath
+                          moduleTags
+                          producer
+                      )
+                      (Pipes.lift . writeLines)
+                    where
+                      writeLines :: ByteString -> IO ()
+                      writeLines =
+                          handle (report WriteException)
+                        . timed timings WriteTags
+                        . BS.hPut writeHandle
 
-                  writeTag :: CTag -> IO ()
-                  writeTag =
-                      handle (report WriteException)
-                    . timed timings WriteTags
-                    . BB.hPutBuilder writeHandle
-                    . CTag.formatTag
-
-              let tags :: [CTag]
-                  tags = map (fixTagFilePath cwd tagsDir)
-                                              -- fix file names
-                       . prepareTagsWithOptions opts CTag.compareTags
-                                              -- filter and sort
-                       . qualifyTags opts ms_mod
-                       . mapMaybe (ghcTagToTag SingCTag dynFlags)
-                                              -- translate 'GhcTag' to 'Tag'
-                       . selectGhcTags opts
-                       . getGhcTags (filterOption opts) (patternMatches opts) (derivedInstances opts)
-                                              -- generate 'GhcTag's
-                       $ lmodule
-
-              void $ timedNF timings GenerateTags (pure tags)
+              void $ timedNF timings GenerateTags (pure moduleTags)
 
               -- Write header
               timed timings WriteTags $ BSL.hPut writeHandle (BB.toLazyByteString (foldMap CTag.formatHeader (CTag.headers opts)))
               -- update tags file / run 'pipe'
-              Pipes.runEffect (pipe tags)
+              Pipes.runEffect pipe
 
               timed timings WriteTags (hFlush writeHandle)
 
               when debug $ do
-                parsedTags <- readIORef parsedCount
                 outSize <- hFileSize writeHandle
                 let Just inSize = mbInSize
                 printMessageDoc dynFlags DebugMessage (Just ms_mod)
                   (concat [ "path: "
                           , show modulePath
-                          , " parsed: "
-                          , show parsedTags
                           , " found: "
-                          , show (length tags)
+                          , show (length moduleTags)
                           , " in-size: "
                           , show inSize
                           , " out-size: "

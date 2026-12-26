@@ -42,6 +42,7 @@ library
                        GhcTags.Ghc
                        GhcTags.Tag
                        GhcTags.CTag
+                       GhcTags.CTag.Canonical
                        GhcTags.CTag.Header
                        GhcTags.CTag.Parser
                        GhcTags.CTag.Formatter
@@ -52,7 +53,7 @@ library
                        GhcTags.Utils
   build-depends:       attoparsec          ^>=0.14.4,
                        base                 >=4.18 && <4.23,
-                       bytestring           >=0.10 && <0.13,
+                       bytestring           >=0.11.2 && <0.13,
                        containers           >=0.6.0.1 && <0.9,
                        deepseq              <1.6,
                        text                 >=1.2 && <2.2

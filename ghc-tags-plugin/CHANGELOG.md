@@ -5,9 +5,9 @@
 - Keep paths which are not valid UTF-8 when updating a tags file, except on
   Windows. They were converted from Latin-1 to UTF-8, so these tags pointed to
   files which don't exist, and `--prune` removed them.
-- Make `--stream` about four times faster for large tags files. It was slower
-  than updating them without it, now it's slightly faster and still needs much
-  less memory.
+- Make `--stream` more than ten times faster for large tags files: most lines are
+  copied without parsing them. It was slower than updating them without it, now
+  it's much faster and still needs much less memory.
 - Drop support for GHC older than 9.6.
 - Fix GHC panics caused by paths which are not plain ASCII: with GHC running in
   the C locale, with a tags file outside of the current directory, or if a path
