@@ -32,22 +32,22 @@ import Test.Ghc.Generators
 
 tests :: TestTree
 tests = testGroup "Ghc"
-    [ testProperty "pattern signature filtering follows the option within each binding group" patternSignatureProp
-    , testProperty "method visibility follows class exports, instances and lexical scope" methodExportsProp
-    , testProperty "family tags follow declarations and exports; instances are exported" familyExportsProp
-    , testProperty "family tags carry kinds of arguments and results" familyKindsProp
-    , testProperty "type family instances carry their equations" familyInstancesProp
-    , testProperty "instances are tagged by the names of their classes, derived ones if enabled" instanceHeadsProp
-    , testProperty "pattern-bound tags preserve locations, scope and filtering" patternBindingsProp
+    [ testProperty "pattern signature filtering follows the option within each binding group" prop_patternSignature
+    , testProperty "method visibility follows class exports, instances and lexical scope" prop_methodExports
+    , testProperty "family tags follow declarations and exports; instances are exported" prop_familyExports
+    , testProperty "family tags carry kinds of arguments and results" prop_familyKinds
+    , testProperty "type family instances carry their equations" prop_familyInstances
+    , testProperty "instances are tagged by the names of their classes, derived ones if enabled" prop_instanceHeads
+    , testProperty "pattern-bound tags preserve locations, scope and filtering" prop_patternBindings
     , -- each syntactic context is rare, so run more tests
       localOption (QuickCheckTests 2000)
-        $ testProperty "pattern-match tags name matched constructors once per line" patternMatchesProp
-    , testProperty "pattern-match tags leave declaration tags unchanged" patternMatchDeclarationsProp
-    , testProperty "rules are tagged at their names, unless they cannot be tag names" rulesProp
-    , testProperty "a module exports its declarations by exporting itself" reexportsProp
-    , testProperty "pattern synonyms and their fields are exported alone or with a type" patSynExportsProp
-    , testProperty "foreign imports carry C names and headers" foreignImportsProp
-    , testProperty "tags have the original bytes of source paths, whatever the locale is" sourcePathProp
+        $ testProperty "pattern-match tags name matched constructors once per line" prop_patternMatches
+    , testProperty "pattern-match tags leave declaration tags unchanged" prop_patternMatchDeclarations
+    , testProperty "rules are tagged at their names, unless they cannot be tag names" prop_rules
+    , testProperty "a module exports its declarations by exporting itself" prop_reexports
+    , testProperty "pattern synonyms and their fields are exported alone or with a type" prop_patSynExports
+    , testProperty "foreign imports carry C names and headers" prop_foreignImports
+    , testProperty "tags have the original bytes of source paths, whatever the locale is" prop_sourcePath
     ]
 
 instance Arbitrary Filter where
@@ -68,8 +68,8 @@ instance Arbitrary DerivedInstances where
   shrink ExcludeDerivedInstances = []
 
 
-patternSignatureProp :: Filter -> [ArbHsDecl] -> Property
-patternSignatureProp filterBindings input =
+prop_patternSignature :: Filter -> [ArbHsDecl] -> Property
+prop_patternSignature filterBindings input =
     let declarations = map getArbHsDecl input
         tags = hsDeclsToGhcTags filterBindings ExcludePatternMatches IncludeDerivedInstances Nothing declarations
         actual =
@@ -107,8 +107,8 @@ patternSignatureProp filterBindings input =
        $ actual === expected
 
 
-methodExportsProp :: ArbClassModule -> Property
-methodExportsProp (ArbClassModule ast@(L _ HsModule {hsmodDecls, hsmodExports})) =
+prop_methodExports :: ArbClassModule -> Property
+prop_methodExports (ArbClassModule ast@(L _ HsModule {hsmodDecls, hsmodExports})) =
     let nameOf = occNameString . rdrNameOcc . unLoc
         wrappedName = occNameString . rdrNameOcc . ieWrappedName . unLoc
         classes =
@@ -171,8 +171,8 @@ methodExportsProp (ArbClassModule ast@(L _ HsModule {hsmodDecls, hsmodExports}))
     signatureNames _ = []
 
 
-familyExportsProp :: ArbFamilyModule -> Property
-familyExportsProp (ArbFamilyModule ast@(L _ HsModule {hsmodDecls, hsmodExports})) =
+prop_familyExports :: ArbFamilyModule -> Property
+prop_familyExports (ArbFamilyModule ast@(L _ HsModule {hsmodDecls, hsmodExports})) =
     let nameOf = occNameString . rdrNameOcc . unLoc
         wrappedName = occNameString . rdrNameOcc . ieWrappedName . unLoc
         typeInstanceName :: TyFamInstDecl GhcPs -> LIdP GhcPs
@@ -254,8 +254,8 @@ familyExportsProp (ArbFamilyModule ast@(L _ HsModule {hsmodDecls, hsmodExports})
     constructorNames _ = []
 
 
-familyKindsProp :: ArbFamilyKindModule -> Property
-familyKindsProp ast@(ArbFamilyKindModule families) =
+prop_familyKinds :: ArbFamilyKindModule -> Property
+prop_familyKinds ast@(ArbFamilyKindModule families) =
     let expected = sort $ zipWith (\i FamilyHeadSource {familyBinders, familyResult} ->
           ( "Family" ++ show (i :: Int)
           , (\result -> kindSource False (zip [0 ..] familyBinders) ++ result)
@@ -297,8 +297,8 @@ familyKindsProp ast@(ArbFamilyKindModule families) =
     dynFlags = error "ghcTagToTag does not use DynFlags with GHC 9.2 or newer"
 
 
-familyInstancesProp :: ArbEquationModule -> Property
-familyInstancesProp ast@(ArbEquationModule equations) =
+prop_familyInstances :: ArbEquationModule -> Property
+prop_familyInstances ast@(ArbEquationModule equations) =
     let expected = sort
           [ ("Family" ++ show i, ["type instance " ++ equationText i source])
           | (i, source) <- zip [0 ..] equations
@@ -321,8 +321,8 @@ familyInstancesProp ast@(ArbEquationModule equations) =
     dynFlags = error "ghcTagToTag does not use DynFlags with GHC 9.2 or newer"
 
 
-instanceHeadsProp :: DerivedInstances -> ArbInstanceModule -> Property
-instanceHeadsProp derivedInstances ast@(ArbInstanceModule instances) =
+prop_instanceHeads :: DerivedInstances -> ArbInstanceModule -> Property
+prop_instanceHeads derivedInstances ast@(ArbInstanceModule instances) =
     let expected = concat
           [ [(name, Just (i + 2)) | included || instanceForm == HandWritten, name <- names]
           | (i, source@InstanceHeadSource {instanceForm}) <- zip [0 :: Int ..] instances
@@ -363,8 +363,8 @@ instanceHeadsProp derivedInstances ast@(ArbInstanceModule instances) =
       KindSignatureHead hd' -> subheads hd'
 
 
-patternBindingsProp :: Filter -> ArbPatternModule -> Property
-patternBindingsProp filtering (ArbPatternModule source ast) =
+prop_patternBindings :: Filter -> ArbPatternModule -> Property
+prop_patternBindings filtering (ArbPatternModule source ast) =
     let -- Generated binders start with "bound"; constructors, field references,
         -- view expressions and type variables do not. Build the model from
         -- source tokens rather than duplicating the AST traversal under test.
@@ -417,8 +417,8 @@ patternBindingsProp filtering (ArbPatternModule source ast) =
        $ actual === expected
 
 
-patternMatchesProp :: ArbMatchModule -> Property
-patternMatchesProp ArbMatchModule {matchModuleSource, matchModuleAst} =
+prop_patternMatches :: ArbMatchModule -> Property
+prop_patternMatches ArbMatchModule {matchModuleSource, matchModuleAst} =
     let -- Generated constructors matched by patterns are the only tokens
         -- starting with "Matched". Build the model from source tokens rather
         -- than duplicating the AST traversal under test.
@@ -454,8 +454,8 @@ patternMatchesProp ArbMatchModule {matchModuleSource, matchModuleAst} =
        $ actual === expected
 
 
-patternMatchDeclarationsProp :: Filter -> ArbMatchModule -> Property
-patternMatchDeclarationsProp filtering ArbMatchModule {matchModuleAst} =
+prop_patternMatchDeclarations :: Filter -> ArbMatchModule -> Property
+prop_patternMatchDeclarations filtering ArbMatchModule {matchModuleAst} =
     let declarations patternMatches =
           [ (BSC.unpack gtTag, gtSrcSpan, kindName gtKind, gtIsExported, gtIsLocal, gtFFI)
           | GhcTag {gtTag, gtSrcSpan, gtKind, gtIsExported, gtIsLocal, gtFFI}
@@ -469,8 +469,8 @@ patternMatchDeclarationsProp filtering ArbMatchModule {matchModuleAst} =
        $ declarations IncludePatternMatches === excluded
 
 
-rulesProp :: ArbRuleModule -> Property
-rulesProp ArbRuleModule {ruleModuleNames, ruleModuleSource, ruleModuleAst} =
+prop_rules :: ArbRuleModule -> Property
+prop_rules ArbRuleModule {ruleModuleNames, ruleModuleSource, ruleModuleAst} =
     let names = [name | NonEmpty rules <- ruleModuleNames, RuleString name <- rules]
         -- Rules are the only indented lines with a quote, and their names are
         -- the only string literals.
@@ -501,8 +501,8 @@ rulesProp ArbRuleModule {ruleModuleNames, ruleModuleSource, ruleModuleAst} =
        $ actual === expected
 
 
-reexportsProp :: ArbReexportModule -> Property
-reexportsProp ArbReexportModule {reexportsItself, reexportModuleAst, equivalentModuleAst} =
+prop_reexports :: ArbReexportModule -> Property
+prop_reexports ArbReexportModule {reexportsItself, reexportModuleAst, equivalentModuleAst} =
     let exports ast =
           [ (BSC.unpack gtTag, kindName gtKind, gtIsExported, gtIsLocal)
           | GhcTag {gtTag, gtKind, gtIsExported, gtIsLocal}
@@ -516,8 +516,8 @@ reexportsProp ArbReexportModule {reexportsItself, reexportModuleAst, equivalentM
        $ exports reexportModuleAst === expected
 
 
-patSynExportsProp :: Filter -> PatternMatches -> ArbPatSynModule -> Property
-patSynExportsProp filterBindings patternMatches patSynModule@(ArbPatSynModule qualified sources) =
+prop_patSynExports :: Filter -> PatternMatches -> ArbPatSynModule -> Property
+prop_patSynExports filterBindings patternMatches patSynModule@(ArbPatSynModule qualified sources) =
     let expected = sort $ concat
           [    [(name, "type signature", exported patSynExport) | patSynHasSignature]
             ++ [(name, "pattern synonym", exported patSynExport)
@@ -543,8 +543,8 @@ patSynExportsProp filterBindings patternMatches patSynModule@(ArbPatSynModule qu
        $ actual === expected
 
 
-sourcePathProp :: ArbSourcePath -> Property
-sourcePathProp path =
+prop_sourcePath :: ArbSourcePath -> Property
+prop_sourcePath path =
     let bytes    = sourcePathBytes path
         ghcPath  = mkFastString (sourcePathString path)
         expected = TagFilePath (filePathFromBytes bytes)
@@ -567,8 +567,8 @@ sourcePathProp path =
     dynFlags = error "ghcTagToTag does not use DynFlags"
 
 
-foreignImportsProp :: ArbForeignModule -> Property
-foreignImportsProp ast@(ArbForeignModule imports) =
+prop_foreignImports :: ArbForeignModule -> Property
+prop_foreignImports ast@(ArbForeignModule imports) =
     let -- the C name defaults to the Haskell name
         expected = sort $ zipWith (\i source ->
           let name = "foreign" ++ show (i :: Int)

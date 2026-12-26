@@ -34,28 +34,28 @@ import           Test.Tag.Generators
 tests :: TestTree
 tests = testGroup "Tag"
   [ testGroup "compareTags"
-    [ testProperty "antisymmetry" ordAntiSymmetryProp
-    , testProperty "reflexivity"  (on ordReflexivityyProp getArbOrdTag)
+    [ testProperty "antisymmetry" prop_ordAntiSymmetry
+    , testProperty "reflexivity"  (on prop_ordReflexivityy getArbOrdTag)
     , testProperty "transitivity" (\a b c ->
-                                          ordTransitiveProp
+                                          prop_ordTransitive
                                             (getArbOrdTag a)
                                             (getArbOrdTag b)
                                             (getArbOrdTag c))
-    , testProperty "Eq:consistency"  (weakConsistency . getArbOrdTag)
-    , testProperty "sort:idempotent" sortIdempotentProp
-    , testProperty "pattern matches follow declarations" patternMatchesFollowDeclarationsProp
-    , testProperty "rules are between declarations and pattern matches" rulesFollowDeclarationsProp
+    , testProperty "Eq:consistency"  (prop_weakConsistency . getArbOrdTag)
+    , testProperty "sort:idempotent" prop_sortIdempotent
+    , testProperty "pattern matches follow declarations" prop_patternMatchesFollowDeclarations
+    , testProperty "rules are between declarations and pattern matches" prop_rulesFollowDeclarations
     ]
   , testGroup "combineTags"
-    [ testProperty "subset"       combineTags_subset
-    , testProperty "idempotent"   combineTags_idempotent
-    , testProperty "identity"     combineTags_identity
-    , testProperty "preserve"     combineTags_preserve
-    , testProperty "substitution" combineTags_substitution
-    , testProperty "order"        combineTags_order
+    [ testProperty "subset"       prop_combineTags_subset
+    , testProperty "idempotent"   prop_combineTags_idempotent
+    , testProperty "identity"     prop_combineTags_identity
+    , testProperty "preserve"     prop_combineTags_preserve
+    , testProperty "substitution" prop_combineTags_substitution
+    , testProperty "order"        prop_combineTags_order
     ]
   , testGroup "combineTagsStream"
-    [ testProperty "model test"   combineTagsStreamProp
+    [ testProperty "model test"   prop_combineTagsStream
     ]
   ]
 
@@ -150,22 +150,22 @@ instance Arbitrary EqTags where
 -- | Note that this property is weaker than required.  There are unequal `Tag`s
 -- in the sense of `==`, which are considered equal by `compare`.
 --
-ordAntiSymmetryProp :: EqTags -> Bool
-ordAntiSymmetryProp (EqTags a b) = a `compareTags` b == EQ
+prop_ordAntiSymmetry :: EqTags -> Bool
+prop_ordAntiSymmetry (EqTags a b) = a `compareTags` b == EQ
 
 
 -- We don't provide 'Ord' instance, since it's not compatible with 'compare',
--- see 'weakConsistency'.
+-- see 'prop_weakConsistency'.
 --
 (≤), (≥) :: Tag tk -> Tag tk -> Bool
 a ≤ b = a `compareTags` b /= GT
 a ≥ b = a `compareTags` b /= LT
 
-ordReflexivityyProp :: Tag tk -> Tag tk -> Bool
-ordReflexivityyProp a b = a ≤ b || a ≥ b
+prop_ordReflexivityy :: Tag tk -> Tag tk -> Bool
+prop_ordReflexivityy a b = a ≤ b || a ≥ b
 
-ordTransitiveProp :: Tag tk -> Tag tk -> Tag tk -> Property
-ordTransitiveProp a b c =
+prop_ordTransitive :: Tag tk -> Tag tk -> Tag tk -> Property
+prop_ordTransitive a b c =
        a ≤ b && b ≤ c
     || a ≥ b && b ≥ c ==>
     if | a ≤ b && b ≤ c -> a ≤ c
@@ -173,8 +173,8 @@ ordTransitiveProp a b c =
        | otherwise      -> error "impossible happened"
   where
 
-sortIdempotentProp :: [ArbTag] -> Bool
-sortIdempotentProp ts =
+prop_sortIdempotent :: [ArbTag] -> Bool
+prop_sortIdempotent ts =
     let ts' = getArbTag `map` ts
         ts'' = sortBy CTag.compareTags ts'
     in sortBy CTag.compareTags ts'' == ts''
@@ -185,8 +185,8 @@ sortIdempotentProp ts =
 -- prop> a == b ==> a `compare` b == EQ`
 --
 -- But since 'Tag' is using derived 'Eq' instance, it is equivalent to
-weakConsistency :: Tag tk -> Bool
-weakConsistency a = a `compareTags` a == EQ
+prop_weakConsistency :: Tag tk -> Bool
+prop_weakConsistency a = a `compareTags` a == EQ
 
 
 -- | A pattern match and another tag with the same name.
@@ -217,8 +217,8 @@ fixPatternMatchExample (PatternMatchExample patternMatch other) =
             }
 
 
-patternMatchesFollowDeclarationsProp :: PatternMatchExample -> Property
-patternMatchesFollowDeclarationsProp (PatternMatchExample patternMatch other) =
+prop_patternMatchesFollowDeclarations :: PatternMatchExample -> Property
+prop_patternMatchesFollowDeclarations (PatternMatchExample patternMatch other) =
     let earlier = (on compare tagFilePath patternMatch other
                    <> on compare tagAddr patternMatch other) == LT
     in checkCoverage
@@ -256,8 +256,8 @@ fixRuleExample (RuleExample rule other) =
             }
 
 
-rulesFollowDeclarationsProp :: RuleExample -> Property
-rulesFollowDeclarationsProp (RuleExample rule other) =
+prop_rulesFollowDeclarations :: RuleExample -> Property
+prop_rulesFollowDeclarations (RuleExample rule other) =
     let isPatternMatch = tagKind other == TkPatternMatch
         location = on compare tagFilePath rule other
                 <> on compare tagAddr rule other
@@ -323,10 +323,10 @@ fixTagsFromFile (ArbTagsFromFile filePath tags) =
 
 -- properties
 
-combineTags_subset :: ArbTagsFromFile
+prop_combineTags_subset :: ArbTagsFromFile
                    -> [ArbTag]
                    -> Bool
-combineTags_subset (ArbTagsFromFile fp as) bs =
+prop_combineTags_subset (ArbTagsFromFile fp as) bs =
     let bs' = getArbTag `map` bs
         cs = combineTags CTag.compareTags (getTagFilePath fp) as bs'
     in all (`elem` cs) as
@@ -334,10 +334,10 @@ combineTags_subset (ArbTagsFromFile fp as) bs =
 
 -- | The tag list be ordered for this property to hold.
 --
-combineTags_idempotent :: ArbTagsFromFile
+prop_combineTags_idempotent :: ArbTagsFromFile
                        -> ArbTagList
                        -> Bool
-combineTags_idempotent (ArbTagsFromFile fp as) (ArbTagList bs) =
+prop_combineTags_idempotent (ArbTagsFromFile fp as) (ArbTagList bs) =
     combineTags CTag.compareTags fp' as bs
     == combineTags CTag.compareTags fp' as
          (combineTags CTag.compareTags fp' as bs)
@@ -347,16 +347,16 @@ combineTags_idempotent (ArbTagsFromFile fp as) (ArbTagList bs) =
 
 -- | The tag list cannot cannot contain duplicates for this property to hold.
 --
-combineTags_identity :: ArbTagsFromFile
+prop_combineTags_identity :: ArbTagsFromFile
                      -> Bool
-combineTags_identity (ArbTagsFromFile fp as) =
+prop_combineTags_identity (ArbTagsFromFile fp as) =
     combineTags CTag.compareTags (getTagFilePath fp) as as == as
 
 
 -- | Does not modify tags outside of the module.
 --
-combineTags_preserve :: ArbTagsFromFile -> ArbTagList -> Bool
-combineTags_preserve (ArbTagsFromFile fp as) (ArbTagList bs) =
+prop_combineTags_preserve :: ArbTagsFromFile -> ArbTagList -> Bool
+prop_combineTags_preserve (ArbTagsFromFile fp as) (ArbTagList bs) =
        filter ((/= fp) . tagFilePath)
               (combineTags CTag.compareTags (getTagFilePath fp) as bs)
     ==
@@ -365,16 +365,16 @@ combineTags_preserve (ArbTagsFromFile fp as) (ArbTagList bs) =
 
 -- | Substitutes all tags of the current file.
 --
-combineTags_substitution :: ArbTagsFromFile -> ArbTagList -> Bool
-combineTags_substitution (ArbTagsFromFile fp as) (ArbTagList bs) =
+prop_combineTags_substitution :: ArbTagsFromFile -> ArbTagList -> Bool
+prop_combineTags_substitution (ArbTagsFromFile fp as) (ArbTagList bs) =
        filter (\t -> tagFilePath t == fp) (combineTags CTag.compareTags (getTagFilePath fp) as bs)
     ==
        as
 
 -- | 'combineTags' must preserver order of tags.
 --
-combineTags_order :: ArbTagsFromFile -> ArbTagList -> Bool
-combineTags_order (ArbTagsFromFile fp as) (ArbTagList bs) =
+prop_combineTags_order :: ArbTagsFromFile -> ArbTagList -> Bool
+prop_combineTags_order (ArbTagsFromFile fp as) (ArbTagList bs) =
     let cs = combineTags CTag.compareTags (getTagFilePath fp) as bs
     in sortBy CTag.compareTags cs == cs
 
@@ -456,8 +456,8 @@ instance Arbitrary ArbTagsFromFileAndTagList where
 
 -- | Compare the complete streaming merge with the non-streaming merge.
 -- Sort both inputs after generation/shrinking, retaining duplicates.
-combineTagsStreamProp :: ArbTagsFromFileAndTagList -> Property
-combineTagsStreamProp (ArbTagsFromFileAndTagList modPath as bs) =
+prop_combineTagsStream :: ArbTagsFromFileAndTagList -> Property
+prop_combineTagsStream (ArbTagsFromFileAndTagList modPath as bs) =
     combineTags CTag.compareTags modPath' new old
       === runIdentity (Pipes.toListM $
             combineTagsStream CTag.compareTags modPath' new (traverse_ Pipes.yield old))

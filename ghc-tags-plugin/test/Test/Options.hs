@@ -9,10 +9,10 @@ import Plugin.GhcTags.Options
 
 tests :: TestTree
 tests = testGroup "Options"
-    [ testProperty "filtering defaults on and accepts both disabling flags" filterOptionsProp
-    , testProperty "pattern matches default off and accept both enabling flags" patternMatchesOptionsProp
-    , testProperty "derived instances default off and accept both enabling flags" derivedInstancesOptionsProp
-    , testProperty "pruning defaults off and accepts both enabling flags" pruneOptionsProp
+    [ testProperty "filtering defaults on and accepts both disabling flags" prop_filterOptions
+    , testProperty "pattern matches default off and accept both enabling flags" prop_patternMatchesOptions
+    , testProperty "derived instances default off and accept both enabling flags" prop_derivedInstancesOptions
+    , testProperty "pruning defaults off and accepts both enabling flags" prop_pruneOptions
     ]
 
 -- | How a switch is passed: not at all, or using its long or short form.
@@ -37,8 +37,8 @@ filterFlagToFilter ShortArg = RetainAll
 filterFlagToFilter NoArg    = RemoveTerms
 
 
-filterOptionsProp :: SwitchArg -> Property
-filterOptionsProp flag =
+prop_filterOptions :: SwitchArg -> Property
+prop_filterOptions flag =
     let args = maybeToList (filterFlagToFlag flag)
     in checkCoverage
        $ cover 10 (flag == NoArg) "default"
@@ -63,8 +63,8 @@ patternMatchesFlagToPatternMatches ShortArg = IncludePatternMatches
 patternMatchesFlagToPatternMatches NoArg    = ExcludePatternMatches
 
 
-patternMatchesOptionsProp :: SwitchArg -> Property
-patternMatchesOptionsProp flag =
+prop_patternMatchesOptions :: SwitchArg -> Property
+prop_patternMatchesOptions flag =
     let args = maybeToList (patternMatchesFlagToFlag flag)
     in checkCoverage
        $ cover 10 (flag == NoArg) "default"
@@ -89,8 +89,8 @@ derivedInstancesFlagToDerivedInstances ShortArg = IncludeDerivedInstances
 derivedInstancesFlagToDerivedInstances NoArg    = ExcludeDerivedInstances
 
 
-derivedInstancesOptionsProp :: SwitchArg -> Property
-derivedInstancesOptionsProp flag =
+prop_derivedInstancesOptions :: SwitchArg -> Property
+prop_derivedInstancesOptions flag =
     let args = maybeToList (derivedInstancesFlagToFlag flag)
     in checkCoverage
        $ cover 10 (flag == NoArg) "default"
@@ -110,8 +110,8 @@ pruneFlagToFlag ShortArg = Just "-P"
 pruneFlagToFlag NoArg    = Nothing
 
 
-pruneOptionsProp :: SwitchArg -> Property
-pruneOptionsProp flag =
+prop_pruneOptions :: SwitchArg -> Property
+prop_pruneOptions flag =
     let args = maybeToList (pruneFlagToFlag flag)
     in checkCoverage
        $ cover 10 (flag == NoArg) "default"

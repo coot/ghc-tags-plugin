@@ -24,15 +24,15 @@ import           Test.Tag.Generators
 
 tests :: TestTree
 tests = testGroup "ETag"
-  [ testProperty "etag size" eTagsBuilderSizeProp
-  , testProperty "declaration preparation matches model" prepareETagsProp
-  , testProperty "constructor filtering is independent of adjacency" prepareETagsAdjacencyProp
-  , testProperty "preparation preserves input order for equal output keys" prepareETagsStableOrderProp
-  , testProperty "qualified names preserve declarations and metadata" qualifiedETagsProp
+  [ testProperty "etag size" prop_eTagsBuilderSize
+  , testProperty "declaration preparation matches model" prop_prepareETags
+  , testProperty "constructor filtering is independent of adjacency" prop_prepareETagsAdjacency
+  , testProperty "preparation preserves input order for equal output keys" prop_prepareETagsStableOrder
+  , testProperty "qualified names preserve declarations and metadata" prop_qualifiedETags
   ]
 
-qualifiedETagsProp :: ArbModuleName -> [ArbETag] -> Property
-qualifiedETagsProp (ArbModuleName moduleName) input =
+prop_qualifiedETags :: ArbModuleName -> [ArbETag] -> Property
+prop_qualifiedETags (ArbModuleName moduleName) input =
     let tags = map getArbETag input
         expected = concat
           [ if tagKind tag `elem` [TkModule, TkRule, TkPatternMatch] then [tag]
@@ -92,8 +92,8 @@ instance Arbitrary RelatedETags where
     shrink (RelatedETags tags) = RelatedETags <$> shrinkList shrinkTag tags
 
 
-prepareETagsAdjacencyProp :: RelatedETags -> Property
-prepareETagsAdjacencyProp (RelatedETags tags) =
+prop_prepareETagsAdjacency :: RelatedETags -> Property
+prop_prepareETagsAdjacency (RelatedETags tags) =
     checkCoverage
     $ cover 10 mixed "candidates, preferred declarations and unrelated kinds"
     $ candidates (prepareTags ETag.compareTags tags)
@@ -138,8 +138,8 @@ instance Arbitrary EqualKeyETags where
           ]
 
 
-prepareETagsStableOrderProp :: EqualKeyETags -> Property
-prepareETagsStableOrderProp (EqualKeyETags tags) =
+prop_prepareETagsStableOrder :: EqualKeyETags -> Property
+prop_prepareETagsStableOrder (EqualKeyETags tags) =
     checkCoverage
     $ cover 10 (length prepared > 1) "multiple survivors with equal output keys"
     $ counterexample ("Prepared tags: " ++ show prepared)
@@ -149,8 +149,8 @@ prepareETagsStableOrderProp (EqualKeyETags tags) =
 
 
 
-prepareETagsProp :: [ArbETag] -> Property
-prepareETagsProp tags0 =
+prop_prepareETags :: [ArbETag] -> Property
+prop_prepareETags tags0 =
     prepareTags ETag.compareTags tags
     ===
     expected
@@ -171,8 +171,8 @@ prepareETagsProp tags0 =
 -- Properties
 --
 
-eTagsBuilderSizeProp :: ArbETag -> Bool
-eTagsBuilderSizeProp (ArbETag ts) =
+prop_eTagsBuilderSize :: ArbETag -> Bool
+prop_eTagsBuilderSize (ArbETag ts) =
     case formatTag ts of
       BuilderWithSize {builder, builderSize} ->
         BL.length (BB.toLazyByteString builder) == fromIntegral builderSize
