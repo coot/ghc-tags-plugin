@@ -5,8 +5,7 @@ packages: ghc-tags-plugin
           ghc-tags-pipes
           ghc-tags-test
 
-package ghc-tags-core
-  tests: True
+tests: True
 
 -- GHC 9.12 ships ghc-boot-th-9.12 which exports GHC.Boot.TH.Syntax.
 -- ghc-lib-parser-9.14 also bundles that module, and ghc-lib-9.14.cabal
