@@ -18,12 +18,13 @@ The plugin requires at least: `ghc >= 9.6`.
 ----------------
 
 ```
-Usage: <program> [-e|--etags] [--stream] [--debug] [--qualified] [--exported-only] [--no-locals] [-p|--pattern-matches] [-D|--derived-instances] [-P|--prune] [-F|--no-filter] [file_path]
+Usage: <program> [-e|--etags] [-s|--stream] [--debug] [--qualified] [--exported-only] [--no-locals] [-p|--pattern-matches] [-D|--derived-instances] [-P|--prune] [-F|--no-filter] [file_path]
   write tags from ghc abstract syntax tree
 
 Available options:
   -e,--etags               produce emacs etags file
-  --stream                 stream existing tags (ctags only)
+  -s,--stream              copy most of the existing tags without parsing them:
+                           much faster for large tags files (ctags only)
   file_path                tags file relative to cabal.project or stack.yaml:
                            default tags or TAGS (with --etags)
   --debug                  tag counts, file sizes, and update timings
@@ -502,10 +503,14 @@ ghc: panic! (the 'impossible' happened)
   affected modules with `-fforce-recomp` to regenerate them; an incremental
   build may skip those modules.
 
-- If you are working on a larger project, it might be better to not collect all
-  tags in a single `tags` file, since at every compilation step one will need
-  to parse a large `tags` file.  Working with tag files of size 10000 tags (or
-  ~1.5MB) is ok - though this will depend on the hardware.
+- If you are working on a larger project, use `--stream` (ctags only): it copies
+  most of the existing tags without parsing them.  With 46,000 tags, updating the
+  tags file takes about 0.03s per module instead of 0.4s, and it needs much less
+  memory.  If the header of the tags file doesn't say that it's sorted, the first
+  update still parses the whole file, and sorts it.
+
+  Otherwise the whole file is parsed for every module, so it might be better not
+  to collect all tags in a single file.
 
 - If you're working on a project that is using `safe-haskell`, you will likely
   need to pass
