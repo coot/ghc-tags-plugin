@@ -153,9 +153,8 @@ benchStreamTags filePath modPath tags =
 
             pipe :: Pipes.Effect IO ()
             pipe = Pipes.for
-              (combineTagsStream CTag.compareTags modPath tags $
-                tagParser (either (const Nothing) Just <$> CTag.parseTagLine) producer)
-              (\tag -> Pipes.liftIO $ BB.hPutBuilder writeHandle (CTag.formatTag tag))
+              (combineCTagsStream (const (pure ())) modPath tags producer)
+              (Pipes.liftIO . BS.hPut writeHandle)
         Pipes.runEffect pipe
 
 

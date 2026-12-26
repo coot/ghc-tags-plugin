@@ -11,6 +11,7 @@ import qualified Test.Golden.Parser (tests)
 import qualified Test.Tag           (tests)
 import qualified Test.Tag.Paths     (tests)
 import qualified Test.CTag          (tests)
+import qualified Test.CTagStream    (tests)
 import qualified Test.ETag          (tests)
 import qualified Test.Parser        (tests)
 
@@ -45,6 +46,7 @@ tests goldenTestDir =
     , Test.Tag.tests
     , Test.Tag.Paths.tests
     , Test.CTag.tests
+    , Test.CTagStream.tests
     , Test.ETag.tests
     , Test.Parser.tests
     ]

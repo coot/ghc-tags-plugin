@@ -7,6 +7,8 @@
 - **Breaking**: `runCombineTagsPipe` takes the new tags as an argument and returns
   the remaining ones, rather than keeping them in `StateT`.
 - Make `combineTagsStream` faster.
+- Add `combineCTagsStream`: it writes the same tags as `combineTagsStream`, but
+  copies most lines of the old file without parsing them.
 
 ## 0.2.0.1 -- 2026-10-23
 

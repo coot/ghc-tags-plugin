@@ -5,6 +5,7 @@ module GhcTags.CTag
 
 import           Data.Function (on)
 
+import           GhcTags.CTag.Canonical as X
 import           GhcTags.CTag.Header    as X
 import           GhcTags.CTag.Parser    as X
 import           GhcTags.CTag.Formatter as X

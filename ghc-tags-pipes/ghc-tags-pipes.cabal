@@ -35,5 +35,6 @@ library
                        pipes               ^>=4.3,
                        pipes-attoparsec    ^>=0.6,
                        pipes-bytestring    ^>=2.1,
+                       text                 >=1.2 && <2.2,
                        ghc-tags-core        >=1.0 && <1.3
   default-language:    Haskell2010

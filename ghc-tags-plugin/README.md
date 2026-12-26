@@ -225,10 +225,12 @@ Each completed update reports monotonic wall-clock durations in milliseconds:
 Reports include the module, tags path, output mode, and whether the update came
 from parsing or a Template Haskell declaration splice. Streaming ctags measures
 each stage as records flow through it, excluding upstream work from downstream
-phase times. It does not load the existing file into memory for timing.
+phase times. It does not load the existing file into memory for timing. It
+copies most records without parsing them and parses the others while merging, so
+`parse` is zero.
 
 Debug mode forces lazy results within their measured phase and adds measurement
-overhead, especially when streaming. The phase times need not sum to `total`.
+overhead. The phase times need not sum to `total`.
 With debug disabled, timing does not read the clock or force additional results.
 
 ## ● Emacs support
