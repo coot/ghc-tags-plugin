@@ -1,6 +1,6 @@
 # Revision history for ghctags
 
-## next version
+## 1.3.0.0 -- 2026-12-26
 
 - Keep paths which are not valid UTF-8 when updating a tags file, except on
   Windows. They were converted from Latin-1 to UTF-8, so these tags pointed to

@@ -1,6 +1,6 @@
 # Revision history for ghc-tags-core
 
-## next version
+## 1.3.0.0 -- 2026-12-26
 
 - Drop support for GHC older than 9.6.
 - **Breaking**: `TagFilePath` is an `OsPath` rather than `Text`, and `combineTags`

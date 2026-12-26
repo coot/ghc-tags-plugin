@@ -1,6 +1,6 @@
 # Revision history for ghc-tags-pipes
 
-## next version
+## 0.3.0.0 -- 2026-12-26
 
 - Drop support for GHC older than 9.6.
 - **Breaking**: paths of modules are `OsPath`s, as in `ghc-tags-core-1.3`.
